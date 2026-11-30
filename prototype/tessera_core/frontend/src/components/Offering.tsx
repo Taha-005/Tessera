@@ -5,6 +5,7 @@ import {
   setSectionCount, slotLabel, structure, taughtBy, taughtPart, type Component,
 } from '../offering'
 import { useChange, useConfirm, useDebounced } from '../state'
+import { UploadButton } from './Upload'
 
 type SlotKind = Workspace['slot_kinds'][string]
 type Draft = { term_name: string; slot_kinds: Record<string, SlotKind>; courses: Course[] }
@@ -61,7 +62,8 @@ export function OfferingPanel({ ws }: { ws: Workspace }) {
       <div className="panel-head">
         <span>Offering <span className="font-normal text-muted">· {draft.courses.length} courses, {total} sections</span></span>
         <div className="flex flex-wrap justify-end gap-2">
-          <FileButton label="Import registrar export" accept=".csv,text/csv" onFile={importExport} primary={!notEmpty} />
+          <UploadButton />
+          <FileButton label="Import registrar export" accept=".csv,text/csv" onFile={importExport} />
           <FileButton label="Import faculty list" accept=".xlsx" onFile={importFaculty} />
           {ws.import_report && <button className="btn" onClick={() => setShowReport(true)}>Import report</button>}
           <button className="btn" onClick={() => setShowSlots(!showSlots)}>{showSlots ? 'Hide' : 'Edit'} time slots</button>

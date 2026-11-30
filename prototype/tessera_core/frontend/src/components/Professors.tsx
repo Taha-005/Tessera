@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, type Workspace } from '../api/client'
 import { useChange, useDebounced } from '../state'
+import { UploadButton } from './Upload'
 
 type Fields = {
   days?: string[]; not_before?: string; not_after?: string; window_days?: string
@@ -31,6 +32,7 @@ export function ProfessorsTab({ ws }: { ws: Workspace }) {
       <div className="panel mb-2 flex flex-wrap items-center gap-3 px-3 py-2">
         <b className="text-[13px] text-ink">Professors · {ws.professors.length}</b>
         <input className="field w-48" placeholder="Find a professor…" value={filter} onChange={(e) => setFilter(e.target.value)} />
+        <UploadButton label="Upload a faculty list (any Excel/CSV)" />
         <button className="btn-primary" disabled={!fresh || change.isPending} onClick={() => change.mutate(() => api.POST('/api/cards/read-all'))}>
           {reading ? `Reading ${reading} card(s)…` : `Read all${fresh ? ` (${fresh} new)` : ''}`}
         </button>

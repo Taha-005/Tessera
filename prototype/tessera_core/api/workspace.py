@@ -65,6 +65,7 @@ def empty() -> dict:
         "import_report": None,  # last registrar import report
         "groups_report": [],    # notes from the last take-together import (dropped courses, skipped groups)
         "cards": {},            # professor cards: notes + fields (see api/cards.py)
+        "mappings": {},         # approved upload column mappings, by header signature
         "paste_report": None,   # last pasted big text: sentences per card, general, unclear names
         "llm_sent": [],         # audit: masked text sent to the LLM (last 50 messages)
         "saved_at": None,

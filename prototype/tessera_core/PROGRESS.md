@@ -37,12 +37,19 @@ Tests: `.venv\Scripts\python -m pytest -q tests` (122 pass, fake LLM). Real scal
 - **Real end-to-end** (Fall, real LLM, 9 professors): split → Read all (6 s) → review → approve → solve
   SOLVED 1.2 s, checker PASS; 3 calls, $0.030 (+$0.004 re-read). No real name in any sent text.
 
+- **Pushed** to `feat/TESS-54-core-and-agent` (commit 179cb46) under `prototype/tessera_core/`, after a scan
+  of the staged files for real names, CRNs and keys (clean). This folder now has its own local git; make a
+  local commit after each finished step.
+- **Any-format upload** (`core/table_reader.py`, `api/upload.py`, `frontend/src/components/Upload.tsx`):
+  title and blank rows skipped, the LLM sees only headers + value shapes, code makes its own guess, and
+  disagreements are flagged "please check". A preview lets the person fix columns, rows are checked by code,
+  and mappings are remembered by header set. On 5 made-up files the real LLM mapped all 5 correctly
+  ($0.013); code's guess alone also got all 5 right. 147 tests.
+
 ## Next (in order)
 1. Add the new rule types (teach_count, max_load, …) to the general notes VOCAB in `agent/extract.py`.
 2. Cards: an exact count (not only max) in the UI, and preferred days in the preference field.
-3. **Any-format upload** (courses or professors): the LLM sees only headers + code-made value shapes (name
-   check on headers first). It proposes a mapping; unsure columns are shown in the preview to fix. Mappings
-   are remembered by header signature. Every row is validated by code.
+3. Upload: test on a real department file when one arrives; the course-type column is read but not used yet.
 4. Cross-page checks on both tabs (only "days vs. course days" exists so far); a progress state for slow
    proven fixes (about 2.5 min on real data).
 5. The importer calls EECE 210's evening 1h45 session a "lab" (rule: one day and 100+ min = lab); the
