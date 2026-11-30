@@ -1,0 +1,1087 @@
+{
+ "term": "Fall, 2nd-year slice (Mohamad's test constraints) - fix: k teaches 4 labs, l 6",
+ "stats": {
+  "sections": 59,
+  "constraints": 17,
+  "variables": 5902,
+  "cp_sat_rules": 106457,
+  "solve_seconds": 60.0,
+  "seed": 1,
+  "total_seconds": 60.69
+ },
+ "unsupported": [],
+ "status": "SOLVED_TIME_LIMIT",
+ "timetable": [
+  {
+   "section": "EECE 310-1",
+   "course": "EECE 310",
+   "component": "lecture",
+   "instructor": "x",
+   "time": "MWF 09:00-09:50",
+   "days": "MWF",
+   "start": 540,
+   "end": 590
+  },
+  {
+   "section": "EECE 310-2",
+   "course": "EECE 310",
+   "component": "lecture",
+   "instructor": "x",
+   "time": "MWF 11:00-11:50",
+   "days": "MWF",
+   "start": 660,
+   "end": 710
+  },
+  {
+   "section": "EECE 310-3",
+   "course": "EECE 310",
+   "component": "lecture",
+   "instructor": "y",
+   "time": "MWF 12:00-12:50",
+   "days": "MWF",
+   "start": 720,
+   "end": 770
+  },
+  {
+   "section": "EECE 310-4",
+   "course": "EECE 310",
+   "component": "lecture",
+   "instructor": "y",
+   "time": "MWF 08:00-08:50",
+   "days": "MWF",
+   "start": 480,
+   "end": 530
+  },
+  {
+   "section": "EECE 310-5",
+   "course": "EECE 310",
+   "component": "lecture",
+   "instructor": "z",
+   "time": "TR 08:00-09:15",
+   "days": "TR",
+   "start": 480,
+   "end": 555
+  },
+  {
+   "section": "EECE 310-6",
+   "course": "EECE 310",
+   "component": "lecture",
+   "instructor": "z",
+   "time": "TR 09:30-10:45",
+   "days": "TR",
+   "start": 570,
+   "end": 645
+  },
+  {
+   "section": "EECE 320-1",
+   "course": "EECE 320",
+   "component": "lecture",
+   "instructor": "a",
+   "time": "MWF 08:00-08:50",
+   "days": "MWF",
+   "start": 480,
+   "end": 530
+  },
+  {
+   "section": "EECE 320-2",
+   "course": "EECE 320",
+   "component": "lecture",
+   "instructor": "a",
+   "time": "MWF 12:00-12:50",
+   "days": "MWF",
+   "start": 720,
+   "end": 770
+  },
+  {
+   "section": "EECE 320-3",
+   "course": "EECE 320",
+   "component": "lecture",
+   "instructor": "a",
+   "time": "MWF 11:00-11:50",
+   "days": "MWF",
+   "start": 660,
+   "end": 710
+  },
+  {
+   "section": "EECE 320-4",
+   "course": "EECE 320",
+   "component": "lecture",
+   "instructor": "b",
+   "time": "MWF 14:00-14:50",
+   "days": "MWF",
+   "start": 840,
+   "end": 890
+  },
+  {
+   "section": "EECE 320-5",
+   "course": "EECE 320",
+   "component": "lecture",
+   "instructor": "b",
+   "time": "MWF 13:00-13:50",
+   "days": "MWF",
+   "start": 780,
+   "end": 830
+  },
+  {
+   "section": "EECE 320-6",
+   "course": "EECE 320",
+   "component": "lecture",
+   "instructor": "b",
+   "time": "MWF 15:00-15:50",
+   "days": "MWF",
+   "start": 900,
+   "end": 950
+  },
+  {
+   "section": "EECE 320-7",
+   "course": "EECE 320",
+   "component": "lecture",
+   "instructor": "c",
+   "time": "MWF 09:00-09:50",
+   "days": "MWF",
+   "start": 540,
+   "end": 590
+  },
+  {
+   "section": "EECE 320-8",
+   "course": "EECE 320",
+   "component": "lecture",
+   "instructor": "c",
+   "time": "MWF 10:00-10:50",
+   "days": "MWF",
+   "start": 600,
+   "end": 650
+  },
+  {
+   "section": "EECE 320-9",
+   "course": "EECE 320",
+   "component": "lecture",
+   "instructor": "d",
+   "time": "TR 12:30-13:45",
+   "days": "TR",
+   "start": 750,
+   "end": 825
+  },
+  {
+   "section": "EECE 320-10",
+   "course": "EECE 320",
+   "component": "lecture",
+   "instructor": "d",
+   "time": "TR 09:30-10:45",
+   "days": "TR",
+   "start": 570,
+   "end": 645
+  },
+  {
+   "section": "EECE 330-1",
+   "course": "EECE 330",
+   "component": "lecture",
+   "instructor": "e",
+   "time": "TR 11:00-12:15",
+   "days": "TR",
+   "start": 660,
+   "end": 735
+  },
+  {
+   "section": "EECE 330-2",
+   "course": "EECE 330",
+   "component": "lecture",
+   "instructor": "e",
+   "time": "TR 09:30-10:45",
+   "days": "TR",
+   "start": 570,
+   "end": 645
+  },
+  {
+   "section": "EECE 330-3",
+   "course": "EECE 330",
+   "component": "lecture",
+   "instructor": "e",
+   "time": "TR 08:00-09:15",
+   "days": "TR",
+   "start": 480,
+   "end": 555
+  },
+  {
+   "section": "EECE 330-4",
+   "course": "EECE 330",
+   "component": "lecture",
+   "instructor": "f",
+   "time": "TR 12:30-13:45",
+   "days": "TR",
+   "start": 750,
+   "end": 825
+  },
+  {
+   "section": "EECE 330-5",
+   "course": "EECE 330",
+   "component": "lecture",
+   "instructor": "f",
+   "time": "TR 08:00-09:15",
+   "days": "TR",
+   "start": 480,
+   "end": 555
+  },
+  {
+   "section": "EECE 330-6",
+   "course": "EECE 330",
+   "component": "lecture",
+   "instructor": "f",
+   "time": "TR 14:00-15:15",
+   "days": "TR",
+   "start": 840,
+   "end": 915
+  },
+  {
+   "section": "EECE 330-7",
+   "course": "EECE 330",
+   "component": "lecture",
+   "instructor": "g",
+   "time": "MWF 12:00-12:50",
+   "days": "MWF",
+   "start": 720,
+   "end": 770
+  },
+  {
+   "section": "EECE 330-8",
+   "course": "EECE 330",
+   "component": "lecture",
+   "instructor": "g",
+   "time": "MWF 11:00-11:50",
+   "days": "MWF",
+   "start": 660,
+   "end": 710
+  },
+  {
+   "section": "EECE 330-9",
+   "course": "EECE 330",
+   "component": "lecture",
+   "instructor": "h",
+   "time": "MWF 13:00-13:50",
+   "days": "MWF",
+   "start": 780,
+   "end": 830
+  },
+  {
+   "section": "EECE 330-10",
+   "course": "EECE 330",
+   "component": "lecture",
+   "instructor": "h",
+   "time": "MWF 10:00-10:50",
+   "days": "MWF",
+   "start": 600,
+   "end": 650
+  },
+  {
+   "section": "EECE 330 lab-1",
+   "course": "EECE 330 lab",
+   "component": "lab",
+   "instructor": null,
+   "time": "R 14:00-16:45",
+   "days": "R",
+   "start": 840,
+   "end": 1005
+  },
+  {
+   "section": "EECE 330 lab-2",
+   "course": "EECE 330 lab",
+   "component": "lab",
+   "instructor": null,
+   "time": "T 14:00-16:45",
+   "days": "T",
+   "start": 840,
+   "end": 1005
+  },
+  {
+   "section": "EECE 330 lab-3",
+   "course": "EECE 330 lab",
+   "component": "lab",
+   "instructor": null,
+   "time": "T 14:00-16:45",
+   "days": "T",
+   "start": 840,
+   "end": 1005
+  },
+  {
+   "section": "EECE 330 lab-4",
+   "course": "EECE 330 lab",
+   "component": "lab",
+   "instructor": null,
+   "time": "R 14:00-16:45",
+   "days": "R",
+   "start": 840,
+   "end": 1005
+  },
+  {
+   "section": "EECE 330 lab-5",
+   "course": "EECE 330 lab",
+   "component": "lab",
+   "instructor": null,
+   "time": "F 14:00-16:45",
+   "days": "F",
+   "start": 840,
+   "end": 1005
+  },
+  {
+   "section": "EECE 330 lab-6",
+   "course": "EECE 330 lab",
+   "component": "lab",
+   "instructor": null,
+   "time": "T 14:00-16:45",
+   "days": "T",
+   "start": 840,
+   "end": 1005
+  },
+  {
+   "section": "EECE 330 lab-7",
+   "course": "EECE 330 lab",
+   "component": "lab",
+   "instructor": null,
+   "time": "W 14:00-16:45",
+   "days": "W",
+   "start": 840,
+   "end": 1005
+  },
+  {
+   "section": "EECE 330 lab-8",
+   "course": "EECE 330 lab",
+   "component": "lab",
+   "instructor": null,
+   "time": "F 14:00-16:45",
+   "days": "F",
+   "start": 840,
+   "end": 1005
+  },
+  {
+   "section": "EECE 330 lab-9",
+   "course": "EECE 330 lab",
+   "component": "lab",
+   "instructor": null,
+   "time": "M 14:00-16:45",
+   "days": "M",
+   "start": 840,
+   "end": 1005
+  },
+  {
+   "section": "EECE 330 lab-10",
+   "course": "EECE 330 lab",
+   "component": "lab",
+   "instructor": null,
+   "time": "R 14:00-16:45",
+   "days": "R",
+   "start": 840,
+   "end": 1005
+  },
+  {
+   "section": "EECE 330 lab-11",
+   "course": "EECE 330 lab",
+   "component": "lab",
+   "instructor": null,
+   "time": "M 14:00-16:45",
+   "days": "M",
+   "start": 840,
+   "end": 1005
+  },
+  {
+   "section": "EECE 330 lab-12",
+   "course": "EECE 330 lab",
+   "component": "lab",
+   "instructor": null,
+   "time": "F 14:00-16:45",
+   "days": "F",
+   "start": 840,
+   "end": 1005
+  },
+  {
+   "section": "EECE 330 lab-13",
+   "course": "EECE 330 lab",
+   "component": "lab",
+   "instructor": null,
+   "time": "M 14:00-16:45",
+   "days": "M",
+   "start": 840,
+   "end": 1005
+  },
+  {
+   "section": "EECE 330 lab-14",
+   "course": "EECE 330 lab",
+   "component": "lab",
+   "instructor": null,
+   "time": "M 14:00-16:45",
+   "days": "M",
+   "start": 840,
+   "end": 1005
+  },
+  {
+   "section": "EECE 330 lab-15",
+   "course": "EECE 330 lab",
+   "component": "lab",
+   "instructor": null,
+   "time": "W 14:00-16:45",
+   "days": "W",
+   "start": 840,
+   "end": 1005
+  },
+  {
+   "section": "EECE 330 lab-16",
+   "course": "EECE 330 lab",
+   "component": "lab",
+   "instructor": null,
+   "time": "W 14:00-16:45",
+   "days": "W",
+   "start": 840,
+   "end": 1005
+  },
+  {
+   "section": "EECE 330 lab-17",
+   "course": "EECE 330 lab",
+   "component": "lab",
+   "instructor": null,
+   "time": "T 14:00-16:45",
+   "days": "T",
+   "start": 840,
+   "end": 1005
+  },
+  {
+   "section": "EECE 330 lab-18",
+   "course": "EECE 330 lab",
+   "component": "lab",
+   "instructor": null,
+   "time": "R 14:00-16:45",
+   "days": "R",
+   "start": 840,
+   "end": 1005
+  },
+  {
+   "section": "EECE 330 lab-19",
+   "course": "EECE 330 lab",
+   "component": "lab",
+   "instructor": null,
+   "time": "F 14:00-16:45",
+   "days": "F",
+   "start": 840,
+   "end": 1005
+  },
+  {
+   "section": "EECE 330 lab-20",
+   "course": "EECE 330 lab",
+   "component": "lab",
+   "instructor": null,
+   "time": "W 14:00-16:45",
+   "days": "W",
+   "start": 840,
+   "end": 1005
+  },
+  {
+   "section": "EECE 380-1",
+   "course": "EECE 380",
+   "component": "lecture",
+   "instructor": "i",
+   "time": "MWF 09:00-09:50",
+   "days": "MWF",
+   "start": 540,
+   "end": 590
+  },
+  {
+   "section": "EECE 380-2",
+   "course": "EECE 380",
+   "component": "lecture",
+   "instructor": "i",
+   "time": "MWF 11:00-11:50",
+   "days": "MWF",
+   "start": 660,
+   "end": 710
+  },
+  {
+   "section": "EECE 380-3",
+   "course": "EECE 380",
+   "component": "lecture",
+   "instructor": "j",
+   "time": "TR 09:30-10:45",
+   "days": "TR",
+   "start": 570,
+   "end": 645
+  },
+  {
+   "section": "EECE 310L-1",
+   "course": "EECE 310L",
+   "component": "lab",
+   "instructor": "k",
+   "time": "T 14:00-16:45",
+   "days": "T",
+   "start": 840,
+   "end": 1005
+  },
+  {
+   "section": "EECE 310L-2",
+   "course": "EECE 310L",
+   "component": "lab",
+   "instructor": "k",
+   "time": "R 14:00-16:45",
+   "days": "R",
+   "start": 840,
+   "end": 1005
+  },
+  {
+   "section": "EECE 310L-3",
+   "course": "EECE 310L",
+   "component": "lab",
+   "instructor": "k",
+   "time": "T 11:00-13:45",
+   "days": "T",
+   "start": 660,
+   "end": 825
+  },
+  {
+   "section": "EECE 310L-4",
+   "course": "EECE 310L",
+   "component": "lab",
+   "instructor": "k",
+   "time": "R 11:00-13:45",
+   "days": "R",
+   "start": 660,
+   "end": 825
+  },
+  {
+   "section": "EECE 310L-5",
+   "course": "EECE 310L",
+   "component": "lab",
+   "instructor": "l",
+   "time": "W 11:00-13:45",
+   "days": "W",
+   "start": 660,
+   "end": 825
+  },
+  {
+   "section": "EECE 310L-6",
+   "course": "EECE 310L",
+   "component": "lab",
+   "instructor": "l",
+   "time": "M 11:00-13:45",
+   "days": "M",
+   "start": 660,
+   "end": 825
+  },
+  {
+   "section": "EECE 310L-7",
+   "course": "EECE 310L",
+   "component": "lab",
+   "instructor": "l",
+   "time": "M 14:00-16:45",
+   "days": "M",
+   "start": 840,
+   "end": 1005
+  },
+  {
+   "section": "EECE 310L-8",
+   "course": "EECE 310L",
+   "component": "lab",
+   "instructor": "l",
+   "time": "W 14:00-16:45",
+   "days": "W",
+   "start": 840,
+   "end": 1005
+  },
+  {
+   "section": "EECE 310L-9",
+   "course": "EECE 310L",
+   "component": "lab",
+   "instructor": "l",
+   "time": "F 11:00-13:45",
+   "days": "F",
+   "start": 660,
+   "end": 825
+  },
+  {
+   "section": "EECE 310L-10",
+   "course": "EECE 310L",
+   "component": "lab",
+   "instructor": "l",
+   "time": "F 14:00-16:45",
+   "days": "F",
+   "start": 840,
+   "end": 1005
+  }
+ ],
+ "soft_unmet": {},
+ "check": {
+  "passed": true,
+  "problems": [],
+  "example_schedules": {
+   "C4": {
+    "EECE 310-1": [
+     "EECE 310-1",
+     "EECE 310L-1",
+     "EECE 320-1",
+     "EECE 330-1",
+     "EECE 330 lab-1",
+     "EECE 380-2"
+    ],
+    "EECE 310-2": [
+     "EECE 310-2",
+     "EECE 310L-1",
+     "EECE 320-1",
+     "EECE 330-1",
+     "EECE 330 lab-1",
+     "EECE 380-1"
+    ],
+    "EECE 310-3": [
+     "EECE 310-3",
+     "EECE 310L-1",
+     "EECE 320-1",
+     "EECE 330-1",
+     "EECE 330 lab-1",
+     "EECE 380-1"
+    ],
+    "EECE 310-4": [
+     "EECE 310-4",
+     "EECE 310L-1",
+     "EECE 320-2",
+     "EECE 330-1",
+     "EECE 330 lab-1",
+     "EECE 380-1"
+    ],
+    "EECE 310-5": [
+     "EECE 310-5",
+     "EECE 310L-1",
+     "EECE 320-1",
+     "EECE 330-1",
+     "EECE 330 lab-1",
+     "EECE 380-1"
+    ],
+    "EECE 310-6": [
+     "EECE 310-6",
+     "EECE 310L-1",
+     "EECE 320-1",
+     "EECE 330-1",
+     "EECE 330 lab-1",
+     "EECE 380-1"
+    ],
+    "EECE 310L-1": [
+     "EECE 310L-1",
+     "EECE 310-1",
+     "EECE 320-1",
+     "EECE 330-1",
+     "EECE 330 lab-1",
+     "EECE 380-2"
+    ],
+    "EECE 310L-2": [
+     "EECE 310L-2",
+     "EECE 310-1",
+     "EECE 320-1",
+     "EECE 330-1",
+     "EECE 330 lab-2",
+     "EECE 380-2"
+    ],
+    "EECE 310L-3": [
+     "EECE 310L-3",
+     "EECE 310-1",
+     "EECE 320-1",
+     "EECE 330-2",
+     "EECE 330 lab-1",
+     "EECE 380-2"
+    ],
+    "EECE 310L-4": [
+     "EECE 310L-4",
+     "EECE 310-1",
+     "EECE 320-1",
+     "EECE 330-2",
+     "EECE 330 lab-1",
+     "EECE 380-2"
+    ],
+    "EECE 310L-5": [
+     "EECE 310L-5",
+     "EECE 310-1",
+     "EECE 320-1",
+     "EECE 330-1",
+     "EECE 330 lab-1",
+     "EECE 380-3"
+    ],
+    "EECE 310L-6": [
+     "EECE 310L-6",
+     "EECE 310-1",
+     "EECE 320-1",
+     "EECE 330-1",
+     "EECE 330 lab-1",
+     "EECE 380-3"
+    ],
+    "EECE 310L-7": [
+     "EECE 310L-7",
+     "EECE 310-1",
+     "EECE 320-1",
+     "EECE 330-1",
+     "EECE 330 lab-1",
+     "EECE 380-2"
+    ],
+    "EECE 310L-8": [
+     "EECE 310L-8",
+     "EECE 310-1",
+     "EECE 320-1",
+     "EECE 330-1",
+     "EECE 330 lab-1",
+     "EECE 380-2"
+    ],
+    "EECE 310L-9": [
+     "EECE 310L-9",
+     "EECE 310-1",
+     "EECE 320-1",
+     "EECE 330-1",
+     "EECE 330 lab-1",
+     "EECE 380-3"
+    ],
+    "EECE 310L-10": [
+     "EECE 310L-10",
+     "EECE 310-1",
+     "EECE 320-1",
+     "EECE 330-1",
+     "EECE 330 lab-1",
+     "EECE 380-2"
+    ],
+    "EECE 320-1": [
+     "EECE 320-1",
+     "EECE 310-1",
+     "EECE 310L-1",
+     "EECE 330-1",
+     "EECE 330 lab-1",
+     "EECE 380-2"
+    ],
+    "EECE 320-2": [
+     "EECE 320-2",
+     "EECE 310-1",
+     "EECE 310L-1",
+     "EECE 330-1",
+     "EECE 330 lab-1",
+     "EECE 380-2"
+    ],
+    "EECE 320-3": [
+     "EECE 320-3",
+     "EECE 310-1",
+     "EECE 310L-1",
+     "EECE 330-1",
+     "EECE 330 lab-1",
+     "EECE 380-3"
+    ],
+    "EECE 320-4": [
+     "EECE 320-4",
+     "EECE 310-1",
+     "EECE 310L-1",
+     "EECE 330-1",
+     "EECE 330 lab-1",
+     "EECE 380-2"
+    ],
+    "EECE 320-5": [
+     "EECE 320-5",
+     "EECE 310-1",
+     "EECE 310L-1",
+     "EECE 330-1",
+     "EECE 330 lab-1",
+     "EECE 380-2"
+    ],
+    "EECE 320-6": [
+     "EECE 320-6",
+     "EECE 310-1",
+     "EECE 310L-1",
+     "EECE 330-1",
+     "EECE 330 lab-1",
+     "EECE 380-2"
+    ],
+    "EECE 320-7": [
+     "EECE 320-7",
+     "EECE 310-2",
+     "EECE 310L-1",
+     "EECE 330-1",
+     "EECE 330 lab-1",
+     "EECE 380-3"
+    ],
+    "EECE 320-8": [
+     "EECE 320-8",
+     "EECE 310-1",
+     "EECE 310L-1",
+     "EECE 330-1",
+     "EECE 330 lab-1",
+     "EECE 380-2"
+    ],
+    "EECE 320-9": [
+     "EECE 320-9",
+     "EECE 310-1",
+     "EECE 310L-1",
+     "EECE 330-1",
+     "EECE 330 lab-1",
+     "EECE 380-2"
+    ],
+    "EECE 320-10": [
+     "EECE 320-10",
+     "EECE 310-1",
+     "EECE 310L-1",
+     "EECE 330-1",
+     "EECE 330 lab-1",
+     "EECE 380-2"
+    ],
+    "EECE 330-1": [
+     "EECE 330-1",
+     "EECE 310-1",
+     "EECE 310L-1",
+     "EECE 320-1",
+     "EECE 330 lab-1",
+     "EECE 380-2"
+    ],
+    "EECE 330-2": [
+     "EECE 330-2",
+     "EECE 310-1",
+     "EECE 310L-1",
+     "EECE 320-1",
+     "EECE 330 lab-1",
+     "EECE 380-2"
+    ],
+    "EECE 330-3": [
+     "EECE 330-3",
+     "EECE 310-1",
+     "EECE 310L-1",
+     "EECE 320-1",
+     "EECE 330 lab-1",
+     "EECE 380-2"
+    ],
+    "EECE 330-4": [
+     "EECE 330-4",
+     "EECE 310-1",
+     "EECE 310L-1",
+     "EECE 320-1",
+     "EECE 330 lab-1",
+     "EECE 380-2"
+    ],
+    "EECE 330-5": [
+     "EECE 330-5",
+     "EECE 310-1",
+     "EECE 310L-1",
+     "EECE 320-1",
+     "EECE 330 lab-1",
+     "EECE 380-2"
+    ],
+    "EECE 330-6": [
+     "EECE 330-6",
+     "EECE 310-1",
+     "EECE 310L-3",
+     "EECE 320-1",
+     "EECE 330 lab-5",
+     "EECE 380-2"
+    ],
+    "EECE 330-7": [
+     "EECE 330-7",
+     "EECE 310-1",
+     "EECE 310L-1",
+     "EECE 320-1",
+     "EECE 330 lab-1",
+     "EECE 380-2"
+    ],
+    "EECE 330-8": [
+     "EECE 330-8",
+     "EECE 310-1",
+     "EECE 310L-1",
+     "EECE 320-1",
+     "EECE 330 lab-1",
+     "EECE 380-3"
+    ],
+    "EECE 330-9": [
+     "EECE 330-9",
+     "EECE 310-1",
+     "EECE 310L-1",
+     "EECE 320-1",
+     "EECE 330 lab-1",
+     "EECE 380-2"
+    ],
+    "EECE 330-10": [
+     "EECE 330-10",
+     "EECE 310-1",
+     "EECE 310L-1",
+     "EECE 320-1",
+     "EECE 330 lab-1",
+     "EECE 380-2"
+    ],
+    "EECE 330 lab-1": [
+     "EECE 330 lab-1",
+     "EECE 310-1",
+     "EECE 310L-1",
+     "EECE 320-1",
+     "EECE 330-1",
+     "EECE 380-2"
+    ],
+    "EECE 330 lab-2": [
+     "EECE 330 lab-2",
+     "EECE 310-1",
+     "EECE 310L-2",
+     "EECE 320-1",
+     "EECE 330-1",
+     "EECE 380-2"
+    ],
+    "EECE 330 lab-3": [
+     "EECE 330 lab-3",
+     "EECE 310-1",
+     "EECE 310L-2",
+     "EECE 320-1",
+     "EECE 330-1",
+     "EECE 380-2"
+    ],
+    "EECE 330 lab-4": [
+     "EECE 330 lab-4",
+     "EECE 310-1",
+     "EECE 310L-1",
+     "EECE 320-1",
+     "EECE 330-1",
+     "EECE 380-2"
+    ],
+    "EECE 330 lab-5": [
+     "EECE 330 lab-5",
+     "EECE 310-1",
+     "EECE 310L-1",
+     "EECE 320-1",
+     "EECE 330-1",
+     "EECE 380-2"
+    ],
+    "EECE 330 lab-6": [
+     "EECE 330 lab-6",
+     "EECE 310-1",
+     "EECE 310L-2",
+     "EECE 320-1",
+     "EECE 330-1",
+     "EECE 380-2"
+    ],
+    "EECE 330 lab-7": [
+     "EECE 330 lab-7",
+     "EECE 310-1",
+     "EECE 310L-1",
+     "EECE 320-1",
+     "EECE 330-1",
+     "EECE 380-2"
+    ],
+    "EECE 330 lab-8": [
+     "EECE 330 lab-8",
+     "EECE 310-1",
+     "EECE 310L-1",
+     "EECE 320-1",
+     "EECE 330-1",
+     "EECE 380-2"
+    ],
+    "EECE 330 lab-9": [
+     "EECE 330 lab-9",
+     "EECE 310-1",
+     "EECE 310L-1",
+     "EECE 320-1",
+     "EECE 330-1",
+     "EECE 380-2"
+    ],
+    "EECE 330 lab-10": [
+     "EECE 330 lab-10",
+     "EECE 310-1",
+     "EECE 310L-1",
+     "EECE 320-1",
+     "EECE 330-1",
+     "EECE 380-2"
+    ],
+    "EECE 330 lab-11": [
+     "EECE 330 lab-11",
+     "EECE 310-1",
+     "EECE 310L-1",
+     "EECE 320-1",
+     "EECE 330-1",
+     "EECE 380-2"
+    ],
+    "EECE 330 lab-12": [
+     "EECE 330 lab-12",
+     "EECE 310-1",
+     "EECE 310L-1",
+     "EECE 320-1",
+     "EECE 330-1",
+     "EECE 380-2"
+    ],
+    "EECE 330 lab-13": [
+     "EECE 330 lab-13",
+     "EECE 310-1",
+     "EECE 310L-1",
+     "EECE 320-1",
+     "EECE 330-1",
+     "EECE 380-2"
+    ],
+    "EECE 330 lab-14": [
+     "EECE 330 lab-14",
+     "EECE 310-1",
+     "EECE 310L-1",
+     "EECE 320-1",
+     "EECE 330-1",
+     "EECE 380-2"
+    ],
+    "EECE 330 lab-15": [
+     "EECE 330 lab-15",
+     "EECE 310-1",
+     "EECE 310L-1",
+     "EECE 320-1",
+     "EECE 330-1",
+     "EECE 380-2"
+    ],
+    "EECE 330 lab-16": [
+     "EECE 330 lab-16",
+     "EECE 310-1",
+     "EECE 310L-1",
+     "EECE 320-1",
+     "EECE 330-1",
+     "EECE 380-2"
+    ],
+    "EECE 330 lab-17": [
+     "EECE 330 lab-17",
+     "EECE 310-1",
+     "EECE 310L-2",
+     "EECE 320-1",
+     "EECE 330-1",
+     "EECE 380-2"
+    ],
+    "EECE 330 lab-18": [
+     "EECE 330 lab-18",
+     "EECE 310-1",
+     "EECE 310L-1",
+     "EECE 320-1",
+     "EECE 330-1",
+     "EECE 380-2"
+    ],
+    "EECE 330 lab-19": [
+     "EECE 330 lab-19",
+     "EECE 310-1",
+     "EECE 310L-1",
+     "EECE 320-1",
+     "EECE 330-1",
+     "EECE 380-2"
+    ],
+    "EECE 330 lab-20": [
+     "EECE 330 lab-20",
+     "EECE 310-1",
+     "EECE 310L-1",
+     "EECE 320-1",
+     "EECE 330-1",
+     "EECE 380-2"
+    ],
+    "EECE 380-1": [
+     "EECE 380-1",
+     "EECE 310-2",
+     "EECE 310L-1",
+     "EECE 320-1",
+     "EECE 330-1",
+     "EECE 330 lab-1"
+    ],
+    "EECE 380-2": [
+     "EECE 380-2",
+     "EECE 310-1",
+     "EECE 310L-1",
+     "EECE 320-1",
+     "EECE 330-1",
+     "EECE 330 lab-1"
+    ],
+    "EECE 380-3": [
+     "EECE 380-3",
+     "EECE 310-1",
+     "EECE 310L-1",
+     "EECE 320-1",
+     "EECE 330-1",
+     "EECE 330 lab-1"
+    ]
+   }
+  }
+ }
+}

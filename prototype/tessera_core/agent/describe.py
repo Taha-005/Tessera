@@ -15,7 +15,8 @@ def describe(c: dict) -> str:
     if t == "instructor_days":
         return f"{p['instructor_id']} {strength} teach only on {_days(p['allowed_patterns'])} days"
     if t == "course_days":
-        return f"{p['course_id']} {strength} meet only on {_days(p['allowed_patterns'])} days"
+        what = f"{p['course_id']} {p['component']}s" if p.get("component") else p["course_id"]
+        return f"{what} {strength} meet only on {_days(p['allowed_patterns'])} days"
     if t in ("instructor_time_window", "component_time_window"):
         who = p.get("instructor_id") or (
             f"{p.get('course_id') + ' ' if p.get('course_id') else 'all '}{p['component']}s")
@@ -35,6 +36,16 @@ def describe(c: dict) -> str:
         return f"{who}{', '.join(p['course_ids'])} can be taken together ({mode})"
     if t == "clash_exception":
         return f"{p['a']} and {p['b']} MAY clash ({p['reason']})"
+    if t == "teach_count":
+        n = f"exactly {p['exact']}" if p.get("exact") is not None else f"at most {p.get('max')}"
+        return f"{p['instructor_id']} teaches {n} sections of {p['course_id']}"
+    if t == "max_load":
+        return f"{p['instructor_id']} teaches at most {p['max']} classes in total (a shared lecture counts once)"
+    if t == "instructor_blocked":
+        verb = "MUST NOT" if c.get("hard", True) else f"PREFERS (weight {c.get('weight')}) not to"
+        return f"{p['instructor_id']} {verb} teach on {p['days']} {p['start']}-{p['end']}"
+    if t == "fixed_section":
+        return f"{p['section_id']} is taught by {p['instructor_id']}"
     if t == "unsupported":
         return f"NOT SUPPORTED, needs a person: {c.get('source')}"
     return f"{t}: {p}"

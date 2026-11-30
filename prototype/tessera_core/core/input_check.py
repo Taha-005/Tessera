@@ -18,10 +18,16 @@ SCHEMAS: dict[str, dict[str, bool]] = {
     "instructor_days": {"instructor_id": True, "allowed_patterns": True},
     "instructor_time_window": {"instructor_id": True, "earliest": False, "latest": False, "days": False},
     "component_time_window": {"component": True, "course_id": False, "earliest": False, "latest": False},
-    "course_days": {"course_id": True, "allowed_patterns": True},
+    "course_days": {"course_id": True, "allowed_patterns": True, "component": False},  # default: main part
     "no_clash_group": {"cohort_id": False, "course_ids": True, "mode": False},
     "clash_exception": {"a": True, "b": True, "reason": True},
+    # instructor pools (release 3)
+    "teach_count": {"instructor_id": True, "course_id": True, "exact": False, "max": False},  # sections
+    "max_load": {"instructor_id": True, "max": True},  # taught meetings (shared lecture = 1, TA parts = 0)
+    "instructor_blocked": {"instructor_id": True, "days": True, "start": True, "end": True},
+    "fixed_section": {"section_id": True, "instructor_id": True},
 }
+HARD_ONLY = {"no_clash_group", "clash_exception", "teach_count", "max_load", "fixed_section"}
 NO_CLASH_MODES = {"every_section", "at_least_one"}
 
 
@@ -38,27 +44,96 @@ def check_term(raw: dict) -> list[str]:
         if not isinstance(k.get("minutes"), int) or k["minutes"] <= 0:
             errors.append(f"slot kind {name}: minutes must be a positive integer")
     seen = set()
+    section_ids: set[str] = set()
     instructors = set(raw.get("instructors", []))
     for c in raw.get("courses", []):
-        if c["id"] in seen:
-            errors.append(f"course {c['id']} listed twice")
-        seen.add(c["id"])
-        if c.get("component") not in COMPONENTS:
-            errors.append(f"course {c['id']}: unknown component {c.get('component')!r}")
-        for k in c.get("slot_kinds", []):
-            if k not in kinds:
-                errors.append(f"course {c['id']}: unknown slot kind {k!r}")
+        for code in [c["id"]] + list(c.get("also", [])):
+            if code in seen:
+                errors.append(f"course {code} listed twice")
+            seen.add(code)
         if not c.get("sections"):
             errors.append(f"course {c['id']}: no sections")
+        sids = [s["id"] for s in c.get("sections", [])]
+        for sid in sids:
+            if sid in section_ids:
+                errors.append(f"section {sid} listed twice")
+            section_ids.add(sid)
         for s in c.get("sections", []):
             if s.get("instructor") and s["instructor"] not in instructors:
                 errors.append(f"section {s['id']}: instructor {s['instructor']!r} not in instructor list")
+        pool = c.get("pool") or []
+        for who in pool:
+            if who not in instructors:
+                errors.append(f"course {c['id']}: {who!r} can teach it but is not in the instructor list")
+        if len(set(pool)) != len(pool):
+            errors.append(f"course {c['id']}: someone is listed twice under who can teach")
+        if "components" not in c:  # v1: one meeting per section
+            if c.get("component") not in COMPONENTS:
+                errors.append(f"course {c['id']}: unknown component {c.get('component')!r}")
+            for k in c.get("slot_kinds", []):
+                if k not in kinds:
+                    errors.append(f"course {c['id']}: unknown slot kind {k!r}")
+            continue
+        errors += _check_components(c, kinds, instructors)
+    return errors
+
+
+def _check_components(c: dict, kinds: dict, instructors: set[str]) -> list[str]:
+    errors = []
+    where = f"course {c['id']}"
+    comps = c["components"]
+    if not comps:
+        return [f"{where}: no components"]
+    names = [x.get("name") or x.get("kind") for x in comps]
+    if len(set(names)) != len(names):
+        errors.append(f"{where}: two components with the same name; give them different names")
+    secs = {s["id"]: s for s in c.get("sections", [])}
+    for comp, name in zip(comps, names):
+        if comp.get("kind") not in COMPONENTS:
+            errors.append(f"{where}: unknown component {comp.get('kind')!r}")
+        if not comp.get("slot_kinds"):
+            errors.append(f"{where} {name}: no slot kinds")
+        for k in comp.get("slot_kinds", []):
+            if k not in kinds:
+                errors.append(f"{where} {name}: unknown slot kind {k!r}")
+        if comp.get("teacher", "section") not in ("section", "ta"):
+            errors.append(f"{where} {name}: teacher must be 'section' or 'ta'")
+        groups = comp.get("groups")
+        if groups is None:
+            continue
+        attending = [sid for sid, s in secs.items() if name in s.get("parts", [name])]
+        flat = [sid for g in groups for sid in g]
+        for sid in flat:
+            if sid not in secs:
+                errors.append(f"{where} {name}: group names unknown section {sid!r}")
+        if sorted(flat) != sorted(attending):
+            errors.append(f"{where} {name}: every section that has this part must be in exactly one group")
+        teacher = comp.get("teacher", "ta" if comp.get("kind") in ("lab", "recitation") else "section")
+        for g in groups:
+            if not g:
+                errors.append(f"{where} {name}: empty group")
+                continue
+            if teacher == "section":
+                who = {secs[sid].get("instructor") for sid in g if sid in secs}
+                if len(who) > 1:
+                    errors.append(f"{where} {name}: shared meeting {g} has different instructors {sorted(map(str, who))}")
+    for s in secs.values():
+        for part in s.get("parts", []):
+            if part not in names:
+                errors.append(f"section {s['id']}: unknown part {part!r}")
+        if "parts" in s and not s["parts"]:
+            errors.append(f"section {s['id']}: attends no part")
+        for part, who in (s.get("teachers") or {}).items():
+            if part not in names:
+                errors.append(f"section {s['id']}: teacher given for unknown part {part!r}")
+            if who not in instructors:
+                errors.append(f"section {s['id']}: {part} teacher {who!r} not in instructor list")
     return errors
 
 
 def check_constraints(constraints: list[dict], raw_term: dict) -> list[str]:
     errors = []
-    courses = {c["id"] for c in raw_term.get("courses", [])}
+    courses = {code for c in raw_term.get("courses", []) for code in [c["id"]] + list(c.get("also", []))}
     instructors = set(raw_term.get("instructors", []))
     sections = {s["id"] for c in raw_term.get("courses", []) for s in c["sections"]}
     ids = set()
@@ -80,7 +155,7 @@ def check_constraints(constraints: list[dict], raw_term: dict) -> list[str]:
             errors.append(f"{where}: a hard constraint has no weight")
         if not hard and not (isinstance(c.get("weight"), int) and c["weight"] >= 1):
             errors.append(f"{where}: a soft constraint needs an integer weight >= 1")
-        if not hard and t in ("no_clash_group", "clash_exception"):
+        if not hard and t in HARD_ONLY:
             errors.append(f"{where}: {t} can only be hard for now")
         p = c.get("params", {})
         schema = SCHEMAS[t]
@@ -109,6 +184,25 @@ def check_constraints(constraints: list[dict], raw_term: dict) -> list[str]:
                     errors.append(f"{where}: {key}={p.get(key)!r} is not a course or section")
         if "component" in p and p["component"] not in COMPONENTS:
             errors.append(f"{where}: unknown component {p['component']!r}")
+        if t == "teach_count":
+            if ("exact" in p) == ("max" in p):
+                errors.append(f"{where}: give exact or max (one of them)")
+            for key in ("exact", "max"):
+                if key in p and not (isinstance(p[key], int) and p[key] >= 0):
+                    errors.append(f"{where}: {key} must be a whole number >= 0")
+        if t == "max_load" and not (isinstance(p.get("max"), int) and p["max"] >= 0):
+            errors.append(f"{where}: max must be a whole number >= 0")
+        if t == "fixed_section":
+            if p.get("section_id") not in sections:
+                errors.append(f"{where}: unknown section {p.get('section_id')!r}")
+            if p.get("instructor_id") not in instructors:
+                errors.append(f"{where}: unknown instructor {p.get('instructor_id')!r}")
+        if t == "instructor_blocked":
+            for key in ("start", "end"):
+                if not _TIME.match(str(p.get(key, ""))):
+                    errors.append(f"{where}: {key} must be HH:MM, got {p.get(key)!r}")
+            if _TIME.match(str(p.get("start", ""))) and _TIME.match(str(p.get("end", ""))) and p["start"] >= p["end"]:
+                errors.append(f"{where}: start must be before end")
         for key in ("earliest", "latest"):
             if key in p and not _TIME.match(str(p[key])):
                 errors.append(f"{where}: {key} must be HH:MM, got {p[key]!r}")

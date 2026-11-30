@@ -1,0 +1,26 @@
+# secrets
+.env
+.env.*
+frontend/.env.local
+
+# local state (may hold real names): never commit
+workspace*.json
+workspace.tmp
+
+# real department data: never commit
+data/real/
+
+# environments and build output
+.venv/
+node_modules/
+frontend/dist/
+__pycache__/
+.pytest_cache/
+
+# local editor/agent settings
+.claude/settings.local.json
+
+# outputs of old example runs
+agent_log.json
+result.json
+proposed_constraints.json

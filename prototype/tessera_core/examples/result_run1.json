@@ -1,0 +1,27 @@
+{
+ "term": "Fall, 2nd-year slice (Mohamad's test constraints)",
+ "stats": {
+  "sections": 59,
+  "constraints": 17,
+  "variables": 5902,
+  "cp_sat_rules": 106449,
+  "solve_seconds": 1.66,
+  "seed": 1,
+  "total_seconds": 34.49
+ },
+ "unsupported": [],
+ "status": "NO_SOLUTION",
+ "conflict": [
+  {
+   "id": "C2-k",
+   "type": "instructor_days",
+   "params": {
+    "instructor_id": "k",
+    "allowed_patterns": [
+     "TR"
+    ]
+   },
+   "source": "dr z, d, e, f, j, k come TR"
+  }
+ ]
+}

@@ -1,0 +1,246 @@
+"""The single workspace: offering, notes, rules (with status), last result.
+
+Everything the UI shows lives in one JSON document, saved to `workspace.json` after every
+change and restored on start. This module only shapes data and calls core/ and agent/;
+it never changes what they do.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import os
+import threading
+from datetime import datetime, timezone
+from pathlib import Path
+
+from agent.describe import describe
+from core.input_check import check_constraints, check_term
+
+ROOT = Path(__file__).resolve().parent.parent
+RULE_FIELDS = ("id", "type", "hard", "weight", "params", "source")
+
+# AUB's standard grid. Pre-filled, editable in the UI.
+AUB_SLOTS = {
+    "lecture_MWF": {"day_patterns": ["MWF"], "minutes": 50,
+                    "starts": ["08:00", "09:00", "10:00", "11:00", "12:00", "13:00",
+                               "14:00", "15:00", "16:00", "17:00"]},
+    "lecture_TR": {"day_patterns": ["TR"], "minutes": 75,
+                   "starts": ["08:00", "09:30", "11:00", "12:30", "14:00", "15:30", "17:00"]},
+    "lab": {"day_patterns": ["M", "T", "W", "R", "F"], "minutes": 165, "starts": ["11:00", "14:00"]},
+}
+
+EXAMPLES = {
+    "hard": ("examples/e2_term.json", "examples/e2_notes.txt"),
+    "prefs": ("examples/e2_term_fixed.json", "examples/e2_notes_with_prefs.txt"),
+}
+
+
+def now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def empty() -> dict:
+    return {
+        "version": 1,
+        "term_name": "",
+        "slot_kinds": copy.deepcopy(AUB_SLOTS),
+        "instructors": [],
+        "courses": [],
+        "notes": "",
+        "rules": [],            # core fields + status, origin
+        "questions": [],        # {id, note, question, answer, status}
+        "checker_rejected": [],  # {source, errors}
+        "ignored": [],          # {note, why}
+        "relaxed": [],          # preference ids the user chose to relax
+        "result": None,
+        "explanation": None,
+        "settings": {"time_limit": 30},
+        "usage": {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "cost_usd": 0.0, "seconds": 0.0},
+        "llm_log": [],
+        "history": [],          # offering changes made by conflict fixes
+        "counters": {},
+        "people": {},           # on-screen name -> {last, first} (from imports; lets the agent match first names)
+        "faculty": [],          # [{last, first, rank}] from the faculty list
+        "import_report": None,  # last registrar import report
+        "groups_report": [],    # notes from the last take-together import (dropped courses, skipped groups)
+        "cards": {},            # professor cards: notes + fields (see api/cards.py)
+        "paste_report": None,   # last pasted big text: sentences per card, general, unclear names
+        "llm_sent": [],         # audit: masked text sent to the LLM (last 50 messages)
+        "saved_at": None,
+    }
+
+
+# ------------------------------------------------------------------ persistence
+
+
+class Store:
+    def __init__(self, path: str | Path):
+        self.path = Path(path)
+        self.lock = threading.RLock()
+        self.ws = self._load()
+
+    def _load(self) -> dict:
+        if not self.path.exists():
+            return empty()
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            # Keep the broken file for inspection; start clean rather than crash.
+            self.path.replace(self.path.with_suffix(".corrupt.json"))
+            return empty()
+        base = empty()
+        base.update({k: v for k, v in data.items() if k in base})
+        return base
+
+    def save(self) -> None:
+        self.ws["saved_at"] = now()
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.ws, indent=1), encoding="utf-8")
+        os.replace(tmp, self.path)
+
+    def replace(self, ws: dict) -> None:
+        self.ws = ws
+        self.save()
+
+
+# ------------------------------------------------------------------ term / rules
+
+
+def term_raw(ws: dict) -> dict:
+    """The term in the exact format core/ reads."""
+    courses = []
+    for c in ws["courses"]:
+        course = {k: v for k, v in c.items() if k != "sections"}  # v1 or v2 fields, passed through
+        course["sections"] = [{**s, "instructor": s.get("instructor") or None} for s in c["sections"]]
+        courses.append(course)
+    out = {"term": ws["term_name"] or "Untitled term", "slot_kinds": ws["slot_kinds"],
+           "instructors": ws["instructors"], "courses": courses}
+    if ws.get("people"):
+        out["people"] = ws["people"]
+    return out
+
+
+def to_v2(c: dict) -> dict:
+    """A one-part (v1) course as a v2 course. Its part keeps teacher = section instructor (as in v1)."""
+    if "components" in c:
+        return c
+    rest = {k: v for k, v in c.items() if k not in ("component", "slot_kinds")}
+    return {**rest, "components": [{"kind": c.get("component", "lecture"), "name": c.get("component", "lecture"),
+                                    "slot_kinds": c.get("slot_kinds", []), "teacher": "section"}]}
+
+
+def normalize_offering(ws: dict) -> None:
+    """v2 shape, trimmed names; anyone typed into a section (or named for a lab) becomes a known professor."""
+    ws["courses"] = [to_v2(c) for c in ws["courses"]]
+    for c in ws["courses"]:
+        c["id"] = c["id"].strip()
+        if not c.get("also"):
+            c.pop("also", None)
+        for comp in c["components"]:
+            comp["name"] = (comp.get("name") or comp["kind"]).strip()
+            if not comp.get("groups") or all(len(g) <= 1 for g in comp["groups"]):
+                comp.pop("groups", None)
+        for s in c["sections"]:
+            s["id"] = s["id"].strip()
+            s["instructor"] = (s.get("instructor") or "").strip() or None
+            s["teachers"] = {k: v.strip() for k, v in (s.get("teachers") or {}).items() if v and v.strip()}
+            if not s["teachers"]:
+                s.pop("teachers")
+            if not s.get("parts"):
+                s.pop("parts", None)
+            for who in [s["instructor"], *(s.get("teachers") or {}).values(), *(c.get("pool") or [])]:
+                if who and who not in ws["instructors"]:
+                    ws["instructors"].append(who)
+    ws["instructors"] = [i.strip() for i in ws["instructors"] if i and i.strip()]
+    ws["instructors"] = list(dict.fromkeys(ws["instructors"]))
+
+
+def term_errors(ws: dict) -> list[str]:
+    raw = term_raw(ws)
+    errors = check_term(raw)
+    seen: set[str] = set()
+    for c in raw["courses"]:
+        if not c["id"]:
+            errors.append("a course has no name")
+        for s in c["sections"]:
+            if s["id"] in seen:
+                errors.append(f"section id {s['id']!r} is used twice")
+            seen.add(s["id"])
+    return errors
+
+
+def core_rule(r: dict) -> dict:
+    out = {k: r[k] for k in RULE_FIELDS if k in r and r[k] is not None}
+    if out.get("hard", True):
+        out.pop("weight", None)
+    return out
+
+
+def rule_problems(rule: dict, ws: dict) -> list[str]:
+    """Input check of one rule against the CURRENT offering (rules can go stale)."""
+    prefix = f"constraint {rule['id']}: "
+    return [e.removeprefix(prefix) for e in check_constraints([core_rule(rule)], term_raw(ws))]
+
+
+def next_id(ws: dict, prefix: str, commit: bool = True) -> str:
+    """Ids are never reused, so an old result or relaxed list can't point at a different rule."""
+    used = {r["id"] for r in ws["rules"]}
+    n = ws["counters"].get(prefix, 0)
+    while True:
+        n += 1
+        if f"{prefix}{n}" not in used:
+            if commit:
+                ws["counters"][prefix] = n
+            return f"{prefix}{n}"
+
+
+def same_rule(a: dict, b: dict) -> bool:
+    keys = ("type", "hard", "weight", "params")
+    return all(core_rule(a).get(k) == core_rule(b).get(k) for k in keys)
+
+
+def approved(ws: dict) -> list[dict]:
+    return [r for r in ws["rules"] if r["status"] == "approved"]
+
+
+def add_usage(ws: dict, llm) -> None:
+    # Audit: the exact (already masked) text that went to the LLM. It holds codes (P01...), never names.
+    sent = getattr(llm, "sent", None) or []
+    if sent:
+        ws["llm_sent"] = (ws.get("llm_sent", []) + [{"at": now(), "text": t} for t in sent])[-50:]
+        sent.clear()
+    u = getattr(llm, "usage", None)
+    if not u:
+        return
+    t = ws["usage"]
+    t["calls"] += u.calls
+    t["prompt_tokens"] += u.prompt_tokens
+    t["completion_tokens"] += u.completion_tokens
+    t["cost_usd"] = round(t["cost_usd"] + u.cost_usd, 6)
+    t["seconds"] = round(t["seconds"] + u.seconds, 2)
+    ws["llm_log"] = (ws["llm_log"] + [{**e, "at": now()} for e in u.log])[-200:]
+
+
+def view(ws: dict) -> dict:
+    """The workspace plus what the UI needs computed (plain-English rules, problems, usage counts)."""
+    out = copy.deepcopy(ws)
+    out.pop("counters", None)
+    rules = []
+    for r in ws["rules"]:
+        rules.append({**r, "text": describe(core_rule(r)), "problems": rule_problems(r, ws)})
+    out["rules"] = rules
+    used: dict[str, int] = {}
+    for c in ws["courses"]:
+        for s in c["sections"]:
+            for who in {s.get("instructor"), *(s.get("teachers") or {}).values()} - {None}:
+                used[who] = used.get(who, 0) + 1
+    from core.registrar import person_key
+    ranks = {person_key(f["last"], f["first"]): f.get("rank") for f in ws.get("faculty", [])}
+    rank = {name: ranks.get(person_key(p.get("last", ""), p.get("first", "")))
+            for name, p in (ws.get("people") or {}).items()}
+    out["professors"] = [{"name": i, "sections": used.get(i, 0), "rank": rank.get(i)} for i in ws["instructors"]]
+    out["term_errors"] = term_errors(ws)
+    from api.cards import card_checks
+    out["card_checks"] = card_checks(ws)
+    return out

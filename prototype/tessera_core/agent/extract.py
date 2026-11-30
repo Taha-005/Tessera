@@ -24,7 +24,8 @@ Constraint types (use ONLY these; params exactly as listed):
     earliest = meetings start at/after; latest = meetings end by. "days" limits the window to those days.
 - component_time_window: {"component", "course_id"?, "earliest"?, "latest"?}
     "no lectures after 4" -> component "lecture", latest "16:00"
-- course_days: {"course_id", "allowed_patterns"}
+- course_days: {"course_id", "allowed_patterns", "component"?}
+    applies to the course's lecture by default; give "component": "lab" only if the note is about its labs.
 - no_clash_group: {"course_ids": [...], "cohort_id"?: short label, "mode"?: "every_section" | "at_least_one"}
     "students must be able to take these together" -> every_section (default).
     cohort_id is optional: if the notes don't name the group, leave it out (do NOT ask about it).
@@ -62,12 +63,19 @@ Return ONE JSON object:
 
 
 def known_entities(term_raw: dict) -> dict:
+    from core.term import components  # v1 and v2 courses alike
+    courses = {}
+    for c in term_raw["courses"]:
+        parts = [p["kind"] for p in components(c)]
+        info = {"component": parts[0], "parts": parts, "sections": len(c["sections"]),
+                "note": "separate lab course" if parts == ["lab"] else "lecture course"}
+        if c.get("also"):
+            info["same_course_as"] = c["also"]  # cross-listed codes
+        courses[c["id"]] = info
     return {
         "instructors": term_raw.get("instructors", []),
-        "courses": {c["id"]: {"component": c["component"], "sections": len(c["sections"]),
-                              "note": "separate lab course" if c["component"] == "lab" else "lecture course"}
-                    for c in term_raw["courses"]},
-        "components": sorted({c["component"] for c in term_raw["courses"]}),
+        "courses": courses,
+        "components": sorted({p["kind"] for c in term_raw["courses"] for p in components(c)}),
     }
 
 

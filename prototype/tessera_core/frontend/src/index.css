@@ -1,0 +1,31 @@
+@import 'tailwindcss';
+
+/* Theme inspired by AUB's registration site (layout, density, type), in AUB maroon. */
+@theme {
+  --font-sans: 'Open Sans', 'Segoe UI', Arial, Helvetica, sans-serif;
+  --color-brand: #840132;
+  --color-brand-dark: #5e0024;
+  --color-accent: #51abff;
+  --color-frame: #afbcc9;
+  --color-strip: #f7f7f7;
+  --color-line: #eeeeef;
+  --color-field: #b2b3b7;
+  --color-button: #778fa0;
+  --color-link: #026bc8;
+  --color-ink: #151618;
+  --color-body: #333333;
+  --color-muted: #557287;
+  --color-foot: #4f585f;
+}
+
+html, body, #root { height: 100%; }
+body { margin: 0; font-family: var(--font-sans); font-size: 12px; color: var(--color-body); background: #fff; }
+
+@layer components {
+  .panel { @apply rounded-[3px] bg-white border border-line; }
+  .panel-head { @apply flex items-center justify-between px-3 py-2 border-b border-line text-[13px] font-semibold text-ink; }
+  .field { @apply h-7 rounded-[2px] border border-field bg-white px-2 text-[12px] text-body outline-none focus:border-link; }
+  .btn { @apply inline-flex h-7 items-center gap-1 rounded-[3px] border border-button bg-gradient-to-b from-white to-[#e9edf0] px-3 text-[12px] text-ink hover:to-[#dde3e8] disabled:opacity-50 disabled:cursor-not-allowed; }
+  .btn-primary { @apply inline-flex h-7 items-center gap-1 rounded-[3px] border border-brand-dark bg-brand px-3 text-[12px] font-semibold text-white hover:bg-brand-dark disabled:opacity-50 disabled:cursor-not-allowed; }
+  .btn-link { @apply text-link underline-offset-2 hover:underline; }
+}

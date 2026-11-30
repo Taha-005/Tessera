@@ -45,18 +45,21 @@ class LLMError(RuntimeError):
 
 
 class OpenRouterLLM:
-    def __init__(self, model: str | None = None, timeout: float = 90, retries: int = 2):
+    def __init__(self, model: str | None = None, timeout: float = 90, retries: int = 2, max_tokens: int = 4000):
         load_env()
         self.key = os.environ.get("OPENROUTER_API_KEY")
         if not self.key:
             raise LLMError("OPENROUTER_API_KEY is not set (put it in .env in the project folder)")
         self.model = model or os.environ.get("OPENROUTER_MODEL", DEFAULT_MODEL)
-        self.timeout, self.retries = timeout, retries
+        self.timeout, self.retries, self.max_tokens = timeout, retries, max_tokens
         self.usage = Usage()
 
     def chat_json(self, messages: list[dict], step: str = "") -> dict:
         """Send messages, expect one JSON object back. Retries network errors with backoff."""
+        # max_tokens caps each answer (longest real one so far: ~1,700 tokens). Without it OpenRouter
+        # reserves credit for the model's maximum output, so a small balance refuses every call.
         body = json.dumps({"model": self.model, "messages": messages, "temperature": 0,
+                           "max_tokens": self.max_tokens,
                            "response_format": {"type": "json_object"},
                            "usage": {"include": True}}).encode()
         req = urllib.request.Request(URL, data=body, method="POST", headers={

@@ -16,12 +16,12 @@ from ortools.sat.python import cp_model
 
 from core import checker
 from core.input_check import check_constraints, check_term
-from core.term import Section, Term, load_term
-from core.translate import GROUPS, TIME_FILTERS, apply_time_filter, exempt_pairs
+from core.term import Meeting, Section, Term, load_term
+from core.translate import GROUPS, TIME_FILTERS, apply_time_filter, canonical, exempt_pairs
 
 
 class _Ctx:
-    """Everything a translator needs: the model, the time choices and helpers."""
+    """Everything a translator needs: the model, the time choices (one per MEETING) and helpers."""
 
     SOFT_SCALE = 10  # one unit of department preference outweighs 10 "same-time" pairs
 
@@ -29,38 +29,89 @@ class _Ctx:
         self.term = term
         self.model = cp_model.CpModel()
         self.switch = {c["id"]: self.model.NewBoolVar(f"switch {c['id']}") for c in constraints}
-        self.x = {s.id: [self.model.NewBoolVar(f"{s.id} @ {o.label()}") for o in s.options]
-                  for s in term.sections}
-        for s in term.sections:
-            self.model.AddExactlyOne(self.x[s.id])
+        self.x = {m.id: [self.model.NewBoolVar(f"{m.id} @ {o.label()}") for o in m.options]
+                  for m in term.meetings}
+        for m in term.meetings:
+            self.model.AddExactlyOne(self.x[m.id])
+        self.mtgs = {s.id: [term.meeting(mid) for mid in s.meetings] for s in term.sections}
+        # Who teaches: one choice per teaching unit that has 2+ candidates (pool). Followers reuse it.
+        self.a = {}
+        for m in term.meetings:
+            if len(m.candidates) > 1 and not m.follows:
+                self.a[m.id] = {p: self.model.NewBoolVar(f"{m.id} taught by {p}") for p in m.candidates}
+                self.model.AddExactlyOne(self.a[m.id].values())
         self.penalties: list[tuple[int, cp_model.IntVar, str]] = []
         self.exempt = exempt_pairs(constraints, term)
         self._clash: dict[tuple[str, str], cp_model.IntVar] = {}
+        self._mclash: dict[tuple[str, str], cp_model.IntVar] = {}
 
-    def clash(self, a: Section, b: Section) -> cp_model.IntVar:
-        """Boolean that is forced to 1 whenever sections a and b overlap."""
+    def teachers(self, m: Meeting) -> list[tuple[str | None, object]]:
+        """(teacher, literal) pairs: literal True = certain, a BoolVar = "if the solver picks this person"."""
+        if m.follows:
+            return self.teachers(self.term.meeting(m.follows))
+        if m.id in self.a:
+            return list(self.a[m.id].items())
+        return [(m.instructor, True)]
+
+    def meeting_clash(self, a: Meeting, b: Meeting) -> cp_model.IntVar:
+        """Boolean that is forced to 1 whenever meetings a and b overlap."""
         key = tuple(sorted((a.id, b.id)))
-        if key not in self._clash:
+        if key not in self._mclash:
             v = self.model.NewBoolVar(f"clash {key}")
             for i, oa in enumerate(a.options):
                 for j, ob in enumerate(b.options):
                     if oa.overlaps(ob):
                         self.model.AddBoolOr([self.x[a.id][i].Not(), self.x[b.id][j].Not(), v])
+            self._mclash[key] = v
+        return self._mclash[key]
+
+    def clash(self, a: Section, b: Section) -> cp_model.IntVar:
+        """Boolean that is forced to 1 whenever ANY meeting of section a overlaps any meeting of b."""
+        key = tuple(sorted((a.id, b.id)))
+        if key not in self._clash:
+            parts = [self.meeting_clash(ma, mb) for ma in self.mtgs[a.id] for mb in self.mtgs[b.id]
+                     if ma.id != mb.id]
+            if len(parts) == 1:
+                v = parts[0]
+            else:
+                v = self.model.NewBoolVar(f"clash {key}")
+                for part in parts:
+                    self.model.AddImplication(part, v)
             self._clash[key] = v
         return self._clash[key]
 
 
+def _never_together(ctx: _Ctx, a: Meeting, b: Meeting) -> None:
+    for i, oa in enumerate(a.options):
+        for j, ob in enumerate(b.options):
+            if oa.overlaps(ob):
+                ctx.model.AddBoolOr([ctx.x[a.id][i].Not(), ctx.x[b.id][j].Not()])
+
+
 def _build(term: Term, constraints: list[dict], optimize: bool) -> _Ctx:
+    constraints = canonical(constraints, term)  # cross-listed codes -> their course
     ctx = _Ctx(term, constraints)
     m = ctx.model
 
-    # Built-in rule (always on): an instructor is never in two places at once.
-    for a, b in combinations(term.sections, 2):
-        if a.instructor and a.instructor == b.instructor:
-            for i, oa in enumerate(a.options):
-                for j, ob in enumerate(b.options):
-                    if oa.overlaps(ob):
-                        m.AddBoolOr([ctx.x[a.id][i].Not(), ctx.x[b.id][j].Not()])
+    # Built-in rules (always on):
+    # 1. a teacher is never in two places at once (a shared lecture is ONE meeting; TA parts have no teacher);
+    # 2. the meetings of one section never overlap each other.
+    pairs: set[tuple[str, str]] = set()
+    possible: dict[str, list[tuple[Meeting, object]]] = {}
+    for mt in term.meetings:
+        for who, lit in ctx.teachers(mt):
+            if who:
+                possible.setdefault(who, []).append((mt, lit))
+    for ms in possible.values():
+        for (a, la), (b, lb) in combinations(ms, 2):
+            if la is True and lb is True:
+                pairs.add(tuple(sorted((a.id, b.id))))
+            else:  # only if the solver gives BOTH to this person
+                m.AddBoolOr([ctx.meeting_clash(a, b).Not()] + [lit.Not() for lit in (la, lb) if lit is not True])
+    for s in term.sections:
+        pairs |= {tuple(sorted((a.id, b.id))) for a, b in combinations(ctx.mtgs[s.id], 2)}
+    for a, b in sorted(pairs):
+        _never_together(ctx, term.meeting(a), term.meeting(b))
 
     for con in constraints:
         if con["type"] in TIME_FILTERS:
@@ -69,9 +120,24 @@ def _build(term: Term, constraints: list[dict], optimize: bool) -> _Ctx:
             GROUPS[con["type"]](ctx, con)
 
     if optimize:
-        # Soft preferences first, then spread sections of one course over different times.
-        spread = [ctx.clash(a, b) for a, b in combinations(term.sections, 2) if a.course == b.course]
-        m.Minimize(sum(w * v for w, v, _ in ctx.penalties) + sum(spread))
+        # Soft preferences first, then spread the main meetings of one course over different times.
+        mains = [mt for mt in term.meetings if mt.main]
+        spread = [ctx.meeting_clash(a, b) for a, b in combinations(mains, 2) if a.course == b.course]
+        # Weak tie-breaker: inside a course, keep the gap between the biggest and smallest share small, so the
+        # split is balanced and nobody in the pool is left with nothing when there are enough units.
+        balance = []
+        for course in sorted({mt.course for mt in term.meetings if mt.id in ctx.a}):
+            units = [mt for mt in term.meetings if mt.course == course and mt.id in ctx.a]
+            people = sorted({p for mt in units for p in ctx.a[mt.id]})
+            total = sum(len(mt.sections) for mt in units)
+            top = m.NewIntVar(0, total, f"largest share {course}")
+            bottom = m.NewIntVar(0, total, f"smallest share {course}")
+            for p in people:
+                share = sum(len(mt.sections) * ctx.a[mt.id][p] for mt in units if p in ctx.a[mt.id])
+                m.Add(share <= top)
+                m.Add(share >= bottom)
+            balance.append(top - bottom)
+        m.Minimize(sum(w * v for w, v, _ in ctx.penalties) + sum(spread) + sum(balance))
     m.AddAssumptions(list(ctx.switch.values()))
     return ctx
 
@@ -119,7 +185,7 @@ def solve(term_source, constraints: list[dict], time_limit: float = 60, seed: in
     solver, st = _run(ctx, time_limit, seed)
     out: dict = {
         "term": term.name,
-        "stats": {"sections": len(term.sections), "constraints": len(active),
+        "stats": {"sections": len(term.sections), "meetings": len(term.meetings), "constraints": len(active),
                   "variables": len(ctx.model.Proto().variables),
                   "cp_sat_rules": len(ctx.model.Proto().constraints),
                   "solve_seconds": round(solver.WallTime(), 2), "seed": seed},
@@ -127,21 +193,27 @@ def solve(term_source, constraints: list[dict], time_limit: float = 60, seed: in
     }
 
     if st in (cp_model.OPTIMAL, cp_model.FEASIBLE):
-        tt = {}
-        for s in term.sections:
-            k = next(k for k, v in enumerate(ctx.x[s.id]) if solver.BooleanValue(v))
-            tt[s.id] = s.options[k]
+        tt, who = {}, {}
+        for mt in term.meetings:
+            k = next(k for k, v in enumerate(ctx.x[mt.id]) if solver.BooleanValue(v))
+            tt[mt.id] = mt.options[k]
+            who[mt.id] = next((p for p, lit in ctx.teachers(mt) if lit is True or solver.BooleanValue(lit)), None)
+        out["assignment"] = who
+        out["no_teacher"] = sorted({sid for mt in term.meetings if mt.needs_teacher for sid in mt.sections})
         out["status"] = "SOLVED" if st == cp_model.OPTIMAL else "SOLVED_TIME_LIMIT"
-        out["timetable"] = [{"section": s.id, "course": s.course, "component": s.component,
-                             "instructor": s.instructor, "time": tt[s.id].label(),
-                             "days": tt[s.id].days, "start": tt[s.id].start, "end": tt[s.id].end}
-                            for s in term.sections]
+        # One row per meeting. For a one-part course the meeting id IS the section id (same rows as v1).
+        out["timetable"] = [{"section": mt.id, "meeting": mt.id, "sections": mt.sections, "course": mt.course,
+                             "also": term.courses[mt.course].get("also", []), "component": mt.component,
+                             "part": mt.name, "instructor": who[mt.id], "no_teacher": mt.needs_teacher,
+                             "chosen": mt.id in ctx.a or bool(mt.follows), "time": tt[mt.id].label(),
+                             "days": tt[mt.id].days, "start": tt[mt.id].start, "end": tt[mt.id].end}
+                            for mt in term.meetings]
         unmet = {}
         for w, v, cid in ctx.penalties:
             if solver.BooleanValue(v):
                 unmet[cid] = unmet.get(cid, 0) + 1
         out["soft_unmet"] = unmet  # soft constraint id -> how many sections break it
-        out["check"] = checker.check(term, active, tt)
+        out["check"] = checker.check(term, active, tt, who)
     elif st == cp_model.INFEASIBLE:
         out["status"] = "NO_SOLUTION"
         conflict = minimal_conflict(term, active, seed=seed)
