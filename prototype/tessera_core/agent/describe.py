@@ -1,0 +1,51 @@
+"""Turns a JSON constraint back into a plain-English line, with plain code (no LLM).
+
+The department approves THIS text, not the LLM's own wording, so what they read is
+exactly what the solver will enforce.
+"""
+
+
+def _days(patterns):
+    return " or ".join(patterns)
+
+
+def describe(c: dict) -> str:
+    p, t = c.get("params", {}), c.get("type")
+    strength = "MUST" if c.get("hard", True) else f"PREFERS (weight {c.get('weight')})"
+    if t == "instructor_days":
+        return f"{p['instructor_id']} {strength} teach only on {_days(p['allowed_patterns'])} days"
+    if t == "course_days":
+        what = f"{p['course_id']} {p['component']}s" if p.get("component") else p["course_id"]
+        return f"{what} {strength} meet only on {_days(p['allowed_patterns'])} days"
+    if t in ("instructor_time_window", "component_time_window"):
+        who = p.get("instructor_id") or (
+            f"{p.get('course_id') + ' ' if p.get('course_id') else 'all '}{p['component']}s")
+        parts = []
+        if p.get("earliest"):
+            parts.append(f"start at or after {p['earliest']}")
+        if p.get("latest"):
+            parts.append(f"end by {p['latest']}")
+        on = f" on {p['days']}" if p.get("days") else ""
+        verb = "MUST" if c.get("hard", True) else f"PREFER (weight {c.get('weight')}) to"
+        return f"{who}: {verb} {' and '.join(parts)}{on}"
+    if t == "no_clash_group":
+        mode = ("whichever section a student is in, a clash-free full schedule exists"
+                if p.get("mode", "every_section") == "every_section"
+                else "at least one clash-free combination exists")
+        who = f"{p['cohort_id']}: " if p.get("cohort_id") else ""
+        return f"{who}{', '.join(p['course_ids'])} can be taken together ({mode})"
+    if t == "clash_exception":
+        return f"{p['a']} and {p['b']} MAY clash ({p['reason']})"
+    if t == "teach_count":
+        n = f"exactly {p['exact']}" if p.get("exact") is not None else f"at most {p.get('max')}"
+        return f"{p['instructor_id']} teaches {n} sections of {p['course_id']}"
+    if t == "max_load":
+        return f"{p['instructor_id']} teaches at most {p['max']} classes in total (a shared lecture counts once)"
+    if t == "instructor_blocked":
+        verb = "MUST NOT" if c.get("hard", True) else f"PREFERS (weight {c.get('weight')}) not to"
+        return f"{p['instructor_id']} {verb} teach on {p['days']} {p['start']}-{p['end']}"
+    if t == "fixed_section":
+        return f"{p['section_id']} is taught by {p['instructor_id']}"
+    if t == "unsupported":
+        return f"NOT SUPPORTED, needs a person: {c.get('source')}"
+    return f"{t}: {p}"
