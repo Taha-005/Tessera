@@ -39,8 +39,13 @@ def plan_view(ws: dict) -> dict[str, Any]:
     out = {}
     for c in ws["courses"]:
         n, why = P.students(plan, c["id"], c.get("also", []))
-        out[c["id"]] = {"students": n, "from": why, "need": P.counts(c, n), "computed": P.needed(c, n),
-                        "now": P.current(c)}
+        eff = P.effective_students(plan, c)
+        out[c["id"]] = {"students": n, "from": why, "effective": eff, "need": P.counts(c, eff),
+                        "need_without_rate": P.counts(c, n), "computed": P.needed(c, eff), "now": P.current(c),
+                        "last_enrolled": c.get("last_enrolled"), "suggested_rate": P.suggested_rate(plan, c),
+                        "rate_used": P.rate_used(plan, c), "max_seats": P.max_seats(c),
+                        "borderline": P.borderline(c, eff), "overflow": P.overflow(c, eff, P.current(c)),
+                        "last_counts": c.get("last_counts")}
     return out
 
 
@@ -51,7 +56,7 @@ def apply_counts(ws: dict, ids: list[str] | None = None) -> list[str]:
     for i, c in enumerate(ws["courses"]):
         if ids is not None and c["id"] not in ids:
             continue
-        n, _ = P.students(plan, c["id"], c.get("also", []))
+        n = P.effective_students(plan, c)
         want = P.counts(c, n)
         if not n or "missing" in want or want == P.current(c):
             continue
@@ -120,3 +125,15 @@ def make_cohort_rules(ws: dict) -> list[str]:
         ws["rules"].append(r)
     ws["groups_report"] = notes
     return notes
+
+
+@router.get("/cohort-schedule")
+def cohort_schedule(cohort: str, req: Request, contains: str | None = None) -> dict[str, Any]:
+    """The most compact clash-free weeks for one cohort, from the last solved timetable."""
+    s = _store(req)
+    with s.lock:
+        res, plan = s.ws.get("result") or {}, s.ws.get("planning") or P.empty_plan()
+        if not res.get("timetable"):
+            raise HTTPException(400, "Solve first: the cohort view is built from the timetable.")
+        offered = {c["id"] for c in s.ws["courses"]}
+        return P.cohort_schedules(res["timetable"], plan, offered, cohort, contains=contains)

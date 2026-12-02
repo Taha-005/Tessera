@@ -7,8 +7,9 @@ type Plan = {
   core_plan: Record<string, string[]>; other_demand: Record<string, Record<string, number>>; outside: string[]
 }
 type Counts = Record<string, number> & { missing?: never }
-type PlanRow = { students: number; from: string[]; need: Counts | { missing: string[] }; computed: Counts | { missing: string[] }; now: Counts }
-type CohortRow = { cohort: string; courses: string[]; sections: Record<string, number>; combinations: number; ok: boolean; sections_without_combination: string[] }
+type PlanRow = { students: number; from: string[]; need: Counts | { missing: string[] }; computed: Counts | { missing: string[] }; now: Counts; effective: number; need_without_rate: Counts | { missing: string[] }; last_enrolled: number | null; suggested_rate: number | null; rate_used: number | null; max_seats: Record<string, number>; borderline: Borderline[]; overflow: string[]; last_counts: Record<string, number> | null }
+type Borderline = { part: string; students: number; more: number; fewer: number; seats: number; max: number; empty_if_more: number; per_meeting_if_fewer: number; answer: string | null }
+type CohortRow = { cohort: string; courses: string[]; sections: Record<string, number>; combinations: number; ok: boolean; sections_without_combination: string[]; overlaps?: number; overlap_cost?: number; overlap_pairs?: [string, string, number][] }
 
 const EMPTY: Plan = { programs: ['CSE', 'CCE', 'ECE'], cohorts: ['E1', 'E2', 'E3', 'E4'], projections: {}, core_plan: {}, other_demand: {}, outside: [] }
 const num = (v: string) => Math.max(0, Number(v) || 0)
@@ -82,12 +83,14 @@ export function PlanningTab({ ws }: { ws: Workspace }) {
 
       {report.length > 0 && <section className="panel p-3">
         <h2 className="m-0 mb-2 text-[15px] font-semibold text-ink">Cohort check (last solve)</h2>
-        <table aria-label="Cohort check"><thead><tr className="text-left text-muted"><th className="px-2">Cohort</th><th className="px-2">Courses (sections)</th><th className="px-2">Clash-free combinations</th></tr></thead>
+        <table aria-label="Cohort check"><thead><tr className="text-left text-muted"><th className="px-2">Cohort</th><th className="px-2">Courses (sections)</th><th className="px-2">Clash-free combinations</th><th className="px-2">Overlaps (expected students hit)</th></tr></thead>
           <tbody>{report.map((r) => (
             <tr key={r.cohort} className="border-t border-line"><td className="px-2 font-semibold">{r.cohort}</td>
               <td className="px-2">{r.courses.map((c) => `${c} (${r.sections[c]})`).join(', ')}</td>
               <td className={`px-2 ${r.ok && !r.sections_without_combination.length ? 'text-[#1d6b2f]' : 'text-brand'}`}>
-                {r.ok ? `${r.combinations}` : 'none'}{r.sections_without_combination.length > 0 && ` · no fit for ${r.sections_without_combination.join(', ')}`}</td></tr>))}</tbody>
+                {r.ok ? `${r.combinations}` : 'none'}{r.sections_without_combination.length > 0 && ` · no fit for ${r.sections_without_combination.join(', ')}`}</td>
+              <td className="px-2" title={(r.overlap_pairs ?? []).slice(0, 8).map(([a, b, w]) => `${a} with ${b}: ${w}`).join('\n')}>
+                {r.overlaps ? `${r.overlaps} (${r.overlap_cost})` : <span className="text-[#1d6b2f]">none</span>}</td></tr>))}</tbody>
         </table>
       </section>}
     </div>
@@ -100,19 +103,36 @@ export function SeatsTable({ ws }: { ws: Workspace }) {
   const rows = (ws.plan_counts ?? {}) as Record<string, PlanRow>
   const [open, setOpen] = useState(true)
   if (!ws.planning) return null
-  const put = (i: number, key: 'seats' | 'plan_override', name: string, v: string) => {
+  const put = (i: number, key: 'seats' | 'plan_override' | 'max_seats' | 'borderline', name: string, v: string) => {
     const courses = ws.courses.map((c, j) => {
       if (j !== i) return c
       const cur = { ...((c[key] as Record<string, number> | null) ?? {}) }
-      if (v.trim() === '') delete cur[name]; else cur[name] = num(v)
+      if (v.trim() === '') delete cur[name]; else (cur as Record<string, unknown>)[name] = key === 'borderline' ? v : num(v)
       return { ...c, [key]: cur, ...(key === 'seats' ? { seats_note: null } : {}) }
     })
     change.mutate(() => api.PUT('/api/offering', { body: { term_name: ws.term_name, slot_kinds: ws.slot_kinds, courses, instructors: ws.instructors } }))
   }
+  const setRate = (i: number, v: number | string | null) => {
+    const courses = ws.courses.map((c, j) => (j === i ? { ...c, take_rate: v } : c))
+    change.mutate(() => api.PUT('/api/offering', { body: { term_name: ws.term_name, slot_kinds: ws.slot_kinds, courses, instructors: ws.instructors } }))
+  }
   const fmt = (c: Record<string, number>) => Object.entries(c).filter(([k]) => k !== 'section').map(([k, v]) => `${k} ${v}`).join(', ')
   const differs = ws.courses.filter((c) => { const r = rows[c.id]; return r && r.students > 0 && !('missing' in r.need) && !same(r.need, r.now) })
+  const questions = ws.courses.flatMap((c, i) => (rows[c.id]?.borderline ?? []).map((q) => ({ c, i, q, r: rows[c.id] })))
   return (
     <section className="panel mb-2 p-3 text-[12px]">
+      {questions.length > 0 && <div className="mb-2 rounded-[3px] border border-[#f0c48a] bg-[#fff8ee] p-2" aria-label="Questions for the department">
+        <div className="mb-1 font-semibold text-ink">Questions for the department ({questions.filter((x) => !x.q.answer).length} open)</div>
+        {questions.map(({ c, i, q, r }) => (
+          <div key={c.id + q.part} className="mb-1 flex flex-wrap items-center gap-2">
+            <span><b>{c.id}</b>{q.part !== 'lecture' ? ` ${q.part}` : ''}: {q.students} students. {q.more} {q.part === 'lecture' ? 'lectures' : q.part} at {q.seats} seats ({q.empty_if_more} empty), or {q.fewer} using overflow (~{q.per_meeting_if_fewer} each, max {q.max})?
+              <span className="text-muted"> Last year: {r.last_counts?.[q.part] ?? '—'}, {r.last_enrolled ?? '—'} enrolled.</span></span>
+            {(['more', 'fewer'] as const).map((a) => (
+              <button key={a} className={(q.answer ?? 'more') === a ? 'btn-primary' : 'btn'} onClick={() => put(i, 'borderline', q.part, a)}>
+                {a === 'more' ? `${q.more} (round up)` : `${q.fewer} (overflow)`}{!q.answer && a === 'more' ? ' · default' : ''}
+              </button>))}
+          </div>))}
+      </div>}
       <div className="flex items-center justify-between">
         <button className="m-0 text-[15px] font-semibold text-ink" onClick={() => setOpen(!open)}>{open ? '▾' : '▸'} Seats and sections needed</button>
         <button className="btn-primary" disabled={!differs.length || change.isPending} onClick={() => change.mutate(() => api.POST('/api/planning/apply', { body: {} }))}>
@@ -120,7 +140,7 @@ export function SeatsTable({ ws }: { ws: Workspace }) {
         </button>
       </div>
       {open && <table className="mt-2 w-full" aria-label="Seats and sections needed">
-        <thead><tr className="text-left text-muted"><th className="px-2">Course</th><th className="px-2">Students</th><th className="px-2">Max seats (section · per part)</th><th className="px-2">Needed</th><th className="px-2">Now</th><th className="px-2">Override</th><th /></tr></thead>
+        <thead><tr className="text-left text-muted"><th className="px-2">Course</th><th className="px-2">Students</th><th className="px-2">Max seats (section · per part)</th><th className="px-2">Take rate <span className="font-normal">(estimate from last year)</span></th><th className="px-2">Needed</th><th className="px-2">Now</th><th className="px-2">Override</th><th /></tr></thead>
         <tbody>{ws.courses.map((c, i) => {
           const r = rows[c.id]
           if (!r) return null
@@ -136,10 +156,27 @@ export function SeatsTable({ ws }: { ws: Workspace }) {
               <td className="px-2 py-1">{['section', ...parts].map((k) => (
                 <label key={k} className="mr-2 whitespace-nowrap">{k} <input className="field w-12 text-right" aria-label={`${c.id} seats ${k}`} defaultValue={seats[k] ?? ''} key={`${seats[k]}`}
                   onBlur={(e) => e.target.value !== String(seats[k] ?? '') && put(i, 'seats', k, e.target.value)} /></label>))}
+                <div className="mt-0.5 text-[11px] text-muted">max {['section', ...parts].map((k) => (
+                  <input className="field mr-1 w-10 text-right" aria-label={`${c.id} max seats ${k}`} defaultValue={r.max_seats[k] ?? ''} key={`${k}${r.max_seats[k]}`}
+                    onBlur={(e) => e.target.value !== String(r.max_seats[k] ?? '') && put(i, 'max_seats', k, e.target.value)} />))}</div>
                 {c.seats_note && <span className="rounded-full bg-[#fff1e0] px-1.5 text-[10px] text-[#b35c00]">{c.seats_note}</span>}</td>
+              <td className="px-2 py-1">
+                <div className="text-[11px] text-muted">last year {r.last_enrolled ?? '—'} enrolled · suggested {r.suggested_rate ?? 'no rate'}</div>
+                <select className="field" aria-label={`${c.id} take rate`} disabled={!r.students}
+                  value={c.take_rate == null ? 'off' : typeof c.take_rate === 'string' ? 'suggested' : 'own'}
+                  onChange={(e) => setRate(i, e.target.value === 'off' ? null : e.target.value === 'suggested' ? 'suggested' : (r.suggested_rate ?? 1))}>
+                  <option value="off">don’t use</option>
+                  <option value="suggested" disabled={r.suggested_rate == null}>use suggested{r.suggested_rate != null ? ` (${r.suggested_rate})` : ''}</option>
+                  <option value="own">own rate</option>
+                </select>
+                {typeof c.take_rate === 'number' && <input className="field ml-1 w-14 text-right" aria-label={`${c.id} own take rate`} defaultValue={c.take_rate} key={c.take_rate}
+                  onBlur={(e) => { const v = Math.min(1, Math.max(0, Number(e.target.value) || 0)); if (v !== c.take_rate) setRate(i, v) }} />}
+                {r.rate_used != null && <div className="text-[11px] text-[#b35c00]">{r.effective} students used (estimate)</div>}</td>
               <td className="px-2 py-1">{need.missing ? <span className="text-[#b35c00]">enter seats ({need.missing.join(', ')})</span>
-                : <><b>{need.section}</b> sections<div className="text-[11px] text-muted">{fmt(need)}</div></>}</td>
-              <td className="px-2 py-1">{r.now.section}<div className="text-[11px] text-muted">{fmt(r.now)}</div></td>
+                : <><b>{need.section}</b> sections<div className="text-[11px] text-muted">{fmt(need)}</div>
+                  {r.rate_used != null && !('missing' in r.need_without_rate) && <div className="text-[11px] text-muted">without rate: {r.need_without_rate.section}</div>}</>}</td>
+              <td className="px-2 py-1">{r.now.section}<div className="text-[11px] text-muted">{fmt(r.now)}</div>
+                {r.overflow.length > 0 && <div className="text-[11px] text-[#b35c00]" title={r.overflow.join(' · ')}>⚠ uses overflow seats</div>}</td>
               <td className="px-2 py-1">{parts.map((k) => (
                 <label key={k} className="mr-2 whitespace-nowrap">{k} <input className="field w-10 text-right" aria-label={`${c.id} override ${k}`} defaultValue={over[k] ?? ''} key={`${over[k]}`}
                   onBlur={(e) => e.target.value !== String(over[k] ?? '') && put(i, 'plan_override', k, e.target.value)} /></label>))}</td>

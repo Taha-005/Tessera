@@ -1,5 +1,6 @@
+import { useQuery } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
-import type { Workspace } from '../api/client'
+import { api, type Workspace } from '../api/client'
 
 type Row = NonNullable<NonNullable<Workspace['result']>['timetable']>[number]
 const DAYS = [['M', 'Mon'], ['T', 'Tue'], ['W', 'Wed'], ['R', 'Thu'], ['F', 'Fri']] as const
@@ -10,7 +11,7 @@ const PALETTE = ['#e8f2fb', '#fdf2f5', '#e6f4ea', '#fff7e0', '#efe9fb', '#e9f7f7
 export function Timetable({ ws }: { ws: Workspace }) {
   const res = ws.result!
   const rows = res.timetable ?? []
-  const [view, setView] = useState<'week' | 'prof' | 'list'>('week')
+  const [view, setView] = useState<'week' | 'prof' | 'list' | 'cohort'>('week')
   const [course, setCourse] = useState('')
   const [prof, setProf] = useState('')
   const courses = useMemo(() => [...new Set(rows.map((r) => r.course))].sort(), [rows])
@@ -29,9 +30,9 @@ export function Timetable({ ws }: { ws: Workspace }) {
         {res.check && !res.check.passed && <ul className="m-0 pl-4 text-brand">{res.check.problems.slice(0, 5).map((p) => <li key={p}>{p}</li>)}</ul>}
       </div>
       <div className="flex flex-wrap items-center gap-2 border-b border-line bg-strip px-3 py-1.5">
-        {(['week', 'prof', 'list'] as const).map((v) => (
+        {(['week', 'prof', 'list', ...(ws.planning ? ['cohort'] as const : [])] as const).map((v) => (
           <button key={v} onClick={() => setView(v)} className={`h-7 rounded-[3px] border px-3 ${view === v ? 'border-brand bg-brand text-white' : 'border-button bg-white'}`}>
-            {v === 'week' ? 'Week grid' : v === 'prof' ? 'By professor' : 'List'}
+            {v === 'week' ? 'Week grid' : v === 'prof' ? 'By professor' : v === 'list' ? 'List' : 'By cohort'}
           </button>
         ))}
         <select className="field ml-2" value={course} onChange={(e) => setCourse(e.target.value)} aria-label="Filter by course">
@@ -47,6 +48,7 @@ export function Timetable({ ws }: { ws: Workspace }) {
       </div>
       <div className="min-h-0 flex-1 overflow-auto">
         {view === 'week' && <Week rows={shown} color={color} />}
+        {view === 'cohort' && <CohortWeek ws={ws} rows={rows} color={color} />}
         {view === 'prof' && profs.filter((p) => !prof || p === prof).map((p) => {
           const mine = shown.filter((r) => (r.instructor ?? ((r as { no_teacher?: boolean }).no_teacher ? 'no teacher' : 'TA')) === p)
           return mine.length ? <div key={p} className="border-b border-line"><div className="bg-strip px-3 py-1 font-semibold text-ink">{p} · {mine.length} sections</div><Week rows={mine} color={color} compact /></div> : null
@@ -94,5 +96,50 @@ function Week({ rows, color, compact }: { rows: Row[]; color: (c: string) => str
         ))}
       </tbody>
     </table>
+  )
+}
+
+type CohortOut = { cohort: string; courses: string[]; sections: string[]; contains?: string | null; students?: number; combinations: number; overlap_cost?: number
+  schedules: { sections: string[]; days: number; minutes_on_campus: number }[]; overlaps: { a: string; b: string; students: number }[] }
+
+/** One cohort: its courses, the most compact clash-free week (from the cohort check, not the solver),
+ *  how many clash-free combinations exist, and the overlaps that remain. */
+function CohortWeek({ ws, rows, color }: { ws: Workspace; rows: Row[]; color: (c: string) => string }) {
+  const cohorts = Object.keys(((ws.planning as { core_plan?: Record<string, string[]> } | null)?.core_plan) ?? {})
+  const [cohort, setCohort] = useState(cohorts[0] ?? '')
+  const [k, setK] = useState(0)
+  const [must, setMust] = useState('')
+  const q = useQuery({
+    queryKey: ['cohort', cohort, must, ws.result?.solved_at],
+    enabled: !!cohort,
+    queryFn: async () => (await api.GET('/api/planning/cohort-schedule', { params: { query: { cohort, ...(must ? { contains: must } : {}) } } })).data as unknown as CohortOut,
+  })
+  const d = q.data
+  const pick = d?.schedules[Math.min(k, (d?.schedules.length ?? 1) - 1)]
+  const mine = pick ? rows.filter((r) => ((r as { sections?: string[] }).sections ?? [r.section]).some((s) => pick.sections.includes(s))) : []
+  return (
+    <div>
+      <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-1.5 text-[12px]">
+        <select className="field" aria-label="Cohort" value={cohort} onChange={(e) => { setCohort(e.target.value); setK(0); setMust('') }}>
+          {cohorts.map((c) => <option key={c}>{c}</option>)}
+        </select>
+        {d && <>
+          <select className="field" aria-label="Must include section" value={must} onChange={(e) => { setMust(e.target.value); setK(0) }}>
+            <option value="">any section</option>{d.sections.map((s) => <option key={s}>{s}</option>)}
+          </select>
+          <span>{d.courses.join(', ') || 'no scheduled courses'}{d.students ? ` · ${d.students} students` : ''}</span>
+          <span className={d.combinations ? 'text-[#1d6b2f]' : 'text-brand'}>· {d.combinations} clash-free combinations</span>
+          {pick && <span className="text-muted">· showing #{k + 1} of the {d.schedules.length} most compact: {pick.days} days, {Math.round(pick.minutes_on_campus / 60)} h on campus</span>}
+          {d.schedules.length > 1 && <><button className="btn" disabled={k === 0} onClick={() => setK(k - 1)}>Previous</button>
+            <button className="btn" disabled={k >= d.schedules.length - 1} onClick={() => setK(k + 1)}>Next</button></>}
+        </>}
+      </div>
+      {d && (d.overlaps.length > 0
+        ? <div className="border-b border-line px-3 py-1 text-[11px] text-[#b35c00]">{d.overlaps.length} overlaps remain ({d.overlap_cost} expected students): {d.overlaps.slice(0, 6).map((o) => `${o.a} with ${o.b} (${o.students})`).join(', ')}{d.overlaps.length > 6 ? ', …' : ''}</div>
+        : <div className="border-b border-line px-3 py-1 text-[11px] text-[#1d6b2f]">No overlaps between this cohort's courses.</div>)}
+      {q.isPending && cohort && <div className="px-3 py-6 text-center text-muted">Building the cohort's week…</div>}
+      {d && !pick && <div className="px-3 py-6 text-center text-brand">{must ? `None: no clash-free combination for ${d.cohort} contains ${must}.` : 'No clash-free combination for this cohort.'}</div>}
+      {pick && <Week rows={mine} color={color} />}
+    </div>
   )
 }

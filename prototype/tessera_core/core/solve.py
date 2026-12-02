@@ -41,6 +41,7 @@ class _Ctx:
                 self.a[m.id] = {p: self.model.NewBoolVar(f"{m.id} taught by {p}") for p in m.candidates}
                 self.model.AddExactlyOne(self.a[m.id].values())
         self.penalties: list[tuple[int, cp_model.IntVar, str]] = []
+        self.overlaps: list[tuple[int, cp_model.IntVar, str]] = []  # cohort overlap level
         self.exempt = exempt_pairs(constraints, term)
         self._clash: dict[tuple[str, str], cp_model.IntVar] = {}
         self._mclash: dict[tuple[str, str], cp_model.IntVar] = {}
@@ -137,7 +138,17 @@ def _build(term: Term, constraints: list[dict], optimize: bool) -> _Ctx:
                 m.Add(share <= top)
                 m.Add(share >= bottom)
             balance.append(top - bottom)
-        m.Minimize(sum(w * v for w, v, _ in ctx.penalties) + sum(spread) + sum(balance))
+        # Strict order in ONE objective: preferences > cohort overlaps > spread > balance. Each level's
+        # unit weight is one more than the largest possible total of all levels below it (from the data).
+        bal_max = sum(sum(len(mt.sections) for mt in term.meetings if mt.course == c and mt.id in ctx.a)
+                      for c in {mt.course for mt in term.meetings if mt.id in ctx.a})
+        w_spread = bal_max + 1
+        w_over = w_spread * len(spread) + bal_max + 1
+        w_pref = w_over * sum(w for w, _, _ in ctx.overlaps) + w_spread * len(spread) + bal_max + 1
+        ctx.level_weights = {"preference": w_pref, "overlap": w_over, "spread": w_spread, "balance": 1}
+        m.Minimize(w_pref * sum(w * v for w, v, _ in ctx.penalties)
+                   + w_over * sum(w * v for w, v, _ in ctx.overlaps)
+                   + w_spread * sum(spread) + sum(balance))
     m.AddAssumptions(list(ctx.switch.values()))
     return ctx
 
@@ -213,6 +224,9 @@ def solve(term_source, constraints: list[dict], time_limit: float = 60, seed: in
             if solver.BooleanValue(v):
                 unmet[cid] = unmet.get(cid, 0) + 1
         out["soft_unmet"] = unmet  # soft constraint id -> how many sections break it
+        if ctx.overlaps:
+            hit = [(w, v) for w, v, _ in ctx.overlaps if solver.BooleanValue(v)]
+            out["cohort_overlap"] = {"pairs": len(hit), "cost": round(sum(w for w, _ in hit) / 10, 1)}
         out["check"] = checker.check(term, active, tt, who)
     elif st == cp_model.INFEASIBLE:
         out["status"] = "NO_SOLUTION"
@@ -258,7 +272,7 @@ def solve_preferences_first(term_source, constraints: list[dict], relaxed: list[
     if errors:
         return {"status": "INVALID_INPUT", "errors": errors}
 
-    prefs = [c for c in constraints if c["type"] != "unsupported" and not c.get("hard", True)
+    prefs = [c for c in constraints if c["type"] not in ("unsupported", "cohort_overlap") and not c.get("hard", True)
              and c["id"] not in relaxed]
     hardened = [_as_hard(c) if c in prefs else c for c in constraints]
     res = solve(raw, hardened, time_limit, seed)

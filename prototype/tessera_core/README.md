@@ -1,37 +1,82 @@
 # Tessera core: structured constraints in, timetable out
 
-## The web app (Windows)
+> **Where the app is:** in the repository, the app lives in `prototype/tessera_core/` (this folder). The
+> `frontend/` folder at the repository root is an old scaffold and is not used.
 
-One workspace: offering, notes and rules on the left; timetable or conflict on the right. It starts empty
-(or use **Load example**) and saves everything to `workspace.json` automatically.
+## Run
 
-**Install once** (Python 3.12 and Node.js 20+; check with `python --version` and `node -v`):
+Needs **Python 3.12** and **Node.js 20+** (check with `python --version` / `python3 --version` and `node -v`).
+All commands run from this folder (`prototype/tessera_core/`).
+
+### 1. Install once
+
+Windows (PowerShell):
 ```
 python -m venv .venv
-.venv\Scripts\python -m pip install ortools pytest fastapi uvicorn openpyxl httpx
+.venv\Scripts\python -m pip install -r requirements.txt
+cd frontend; npm install; cd ..
+```
+Mac (Terminal):
+```
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+cd frontend && npm install && cd ..
+```
+
+### 2. The LLM key (optional)
+
+Create a file named `.env` in this folder (next to `README.md`). It is in `.gitignore`: never commit or share it.
+```
+OPENROUTER_API_KEY=sk-or-...
+OPENROUTER_MODEL=anthropic/claude-sonnet-4.5
+```
+Without it the app still works; rules are then added by hand (no notes reading, no card reading).
+
+### 3. Start the backend (port 8000)
+
+Windows:
+```
+.venv\Scripts\python -m uvicorn api.main:create_app --factory --port 8000
+```
+Mac:
+```
+.venv/bin/python -m uvicorn api.main:create_app --factory --port 8000
+```
+The workspace (everything you see in the app) is saved to `workspace.json` here. To work on another term,
+point the backend at another file before starting it, e.g. the Spring core plan:
+
+- Windows: `$env:TESSERA_WORKSPACE="workspace_spring.json"` then the command above
+- Mac: `TESSERA_WORKSPACE=workspace_spring.json .venv/bin/python -m uvicorn api.main:create_app --factory --port 8000`
+
+`workspace*.json` files are never committed (they hold real data). `workspace_spring.json` is made by
+`scripts/spring_core.py`, which needs the real exports in `data/real/` (local only, never committed).
+If port 8000 is busy, use e.g. `--port 8010` and give the frontend the same address (step 4).
+
+### 4. Start the frontend
+
+For development (second terminal, reloads on every change), then open http://localhost:5173:
+```
 cd frontend
-npm install
-cd ..
+npm run dev
 ```
-Put your OpenRouter key in `.env` (see below). Without it the app still works with hand-made rules.
+If the backend is not on port 8000: Windows `$env:TESSERA_BACKEND="http://127.0.0.1:8010"; npm run dev`,
+Mac `TESSERA_BACKEND=http://127.0.0.1:8010 npm run dev`.
 
-**Run for development** (two terminals, from this folder):
+As one program instead (no second terminal): build once, then start only the backend and open
+http://localhost:8000.
 ```
-.venv\Scripts\python -m uvicorn api.main:create_app --factory --port 8000
-cd frontend; npm run dev
+cd frontend
+npm run build
 ```
-Open http://localhost:5173. If port 8000 is busy, use another port and start the frontend with
-`$env:TESSERA_BACKEND="http://127.0.0.1:8010"; npm run dev`.
 
-**Run as one program** (e.g. at the department, works offline except for the LLM):
-```
-cd frontend; npm run build; cd ..
-.venv\Scripts\python -m uvicorn api.main:create_app --factory --port 8000
-```
-Open http://localhost:8000.
+### 5. Tests
 
-**Tests:** `.venv\Scripts\python -m pytest -q tests` (core, agent and API; the LLM is faked, no cost).
-After changing `api/models.py`, refresh the frontend types with the backend running: `cd frontend; npm run generate:api`.
+Windows `.venv\Scripts\python -m pytest -q tests` · Mac `.venv/bin/python -m pytest -q tests`
+
+The LLM is faked in the tests (no key, no cost). After changing `api/models.py` or adding an endpoint,
+refresh the frontend types with the backend running: `cd frontend` then `npm run generate:api`.
+
+## Using the app
 
 **Starting a real term:** press **Import faculty list** (the `.xlsx`), then **Import registrar export** with
 last year's export for the *same* term (Fall from Fall). Each course becomes one row: parts (e.g. "Lecture
@@ -59,7 +104,7 @@ The deterministic part of Tessera. No LLM in here.
 term.json + constraints.json  ->  input check  ->  translate  ->  CP-SAT  ->  checker  ->  result.json
 ```
 
-## Run
+## Command-line core (no web app)
 
 ```
 pip install ortools pytest
@@ -141,6 +186,11 @@ If the real hard rules clash (not the preferences), both modes return `NO_SOLUTI
 | `course_days` | `course_id`, `allowed_patterns` | both |
 | `no_clash_group` | `cohort_id`, `course_ids`, `mode`: `every_section` (default) or `at_least_one` | hard |
 | `clash_exception` | `a`, `b` (course or section ids), `reason` | hard |
+| `teach_count` | `instructor_id`, `course_id`, `exact` or `max` (sections) | hard |
+| `max_load` | `instructor_id`, `max` (taught meetings; a shared lecture once, TA parts 0) | hard |
+| `instructor_blocked` | `instructor_id`, `days`, `start`, `end` | both |
+| `fixed_section` | `section_id`, `instructor_id` | hard |
+| `cohort_overlap` | `cohorts` [{`id`, `students`, `course_ids`}], optional `apart`; made from the core plan | soft (own level) |
 | `unsupported` | anything; reported, never solved | - |
 
 Built-in rule, always on: no instructor teaches two things at once.

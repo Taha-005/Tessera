@@ -32,6 +32,15 @@ Constraint types (use ONLY these; params exactly as listed):
     "all these courses" means every course in KNOWN that the notes refer to, INCLUDING separate
     lab courses (e.g. "EECE 330 lab" is its own course id and must be listed).
 - clash_exception: {"a", "b", "reason"}   (two course or section ids allowed to clash)
+- teach_count: {"instructor_id", "course_id", "exact"?: N | "max"?: N}   (HARD only; give exact OR max)
+    sections of that course this person teaches: "X teaches two sections of 310" -> exact 2,
+    "X teaches at most one 210" -> max 1. The person must be someone who can teach the course.
+- max_load: {"instructor_id", "max": N}   (HARD only)
+    "X can't teach more than 3 classes" -> max 3. Counts taught meetings (a shared lecture once, labs 0).
+- instructor_blocked: {"instructor_id", "days": "MW", "start": "HH:MM", "end": "HH:MM"}
+    a busy time: "X has a meeting Mondays 2-4" -> days "M", start "14:00", end "16:00". Hard or soft.
+- fixed_section: {"section_id", "instructor_id"}   (HARD only)
+    "X teaches 310 section 2" -> section_id from KNOWN section ids (e.g. "EECE 310-2").
 - unsupported: params {} -- anything that does not fit the types above (rooms, sizes, etc.)
 
 Common fields on every constraint: "type", "hard" (true/false), "weight" (soft only: integer 1-5),
@@ -51,8 +60,10 @@ Rules:
 4. "must / only / can't / never / comes" -> hard: true. "prefers / would like / ideally / if possible"
    -> hard: false with a weight (3 by default, 5 if stressed, 1 if "slightly").
 5. If a note is vague ("late", "early-ish", "not too many days"), do NOT guess a time: add a question.
-6. Facts about the offering itself (number of sections, who teaches what, lab lengths) are already
-   in the term data. Ignore them unless they contradict it; then ask a question.
+6. Facts about the offering itself (number of sections, lab lengths) are already in the term data.
+   Ignore them unless they contradict it; then ask a question. Who teaches which section is chosen by
+   the solver from each course's "can teach" list, so a note that fixes WHO teaches a section or HOW MANY
+   sections someone teaches IS a constraint (fixed_section, teach_count).
 7. Typos are normal ("teache", "dt k"): read them as what they obviously mean.
 
 Return ONE JSON object:
@@ -68,6 +79,7 @@ def known_entities(term_raw: dict) -> dict:
     for c in term_raw["courses"]:
         parts = [p["kind"] for p in components(c)]
         info = {"component": parts[0], "parts": parts, "sections": len(c["sections"]),
+                "section_ids": [s["id"] for s in c["sections"]],
                 "note": "separate lab course" if parts == ["lab"] else "lecture course"}
         if c.get("also"):
             info["same_course_as"] = c["also"]  # cross-listed codes

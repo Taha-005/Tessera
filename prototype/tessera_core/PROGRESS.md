@@ -1,8 +1,9 @@
-# Tessera progress (2026-11-30)
+# Tessera progress (2026-12-03)
 
-Nothing committed or pushed. `data/real/`, `workspace.json` and `.env` are never committed.
-Dev servers: backend on port 8010 (8000 is taken on this laptop), Vite on 5173 with `TESSERA_BACKEND=http://127.0.0.1:8010`.
-Tests: `.venv\Scripts\python -m pytest -q tests` (122 pass, fake LLM). Real scale test: `scripts/real_term.py fall|spring --pools --groups data/real/no_clash_groups.csv`.
+Local commits only since the last push; `data/real/`, `workspace*.json` and `.env` are never committed.
+Dev servers (.claude/launch.json): `backend` (Fall, workspace.json) or `backend-spring` (workspace_spring.json) on
+port 8000, Vite on 5173. How to run on Windows/Mac: README "Run".
+Tests: `.venv\Scripts\python -m pytest -q tests` (177 pass, fake LLM). Real scale test: `scripts/real_term.py fall|spring --pools --groups data/real/no_clash_groups.csv`.
 
 ## Done
 - **Release 1** (SPEC.md): UI, agent flow, conflict panel with proven fixes, exports.
@@ -53,10 +54,32 @@ Tests: `.venv\Scripts\python -m pytest -q tests` (122 pass, fake LLM). Real scal
   SOLVED 2.8 s / 98 sections; computed counts SOLVED 5.3 s / 125 sections; checker PASS both; all 12 cohorts OK.
   INDE seats = 40 (TEST VALUE). App on Spring: launch config `backend-spring` (workspace_spring.json).
 
+- **Soft cohort overlaps** (2026-12-03): rule `cohort_overlap` from the core plan; pair cost = students /
+  (sections X x sections Y), summed over cohorts taking both. One objective, strict levels computed from the data
+  (preferences > overlaps > spread > balance). Real Spring, computed counts: 144 overlaps (172.8 expected
+  students) -> 0 at 60 s (10 at 10 s, 3 at 30 s); hard-only solve 5 s; checker PASS. No unavoidable overlap
+  on Spring core. Spring workspace time limit = 60 s.
+- **Take rates** (2026-12-03): last year's enrollment (cap - seats left) from the export; suggested rate =
+  (enrollment - other depts) / our cohort students, max 1, "no rate" when undefined; ESTIMATE, default not
+  applied, per course: don't use / suggested / own. Spring: 107 sections with rates vs 98 last year vs 125
+  without; both SOLVED (time limit 60 s), checker PASS, 0 overlaps, all cohorts OK.
+  `scripts/spring_core.py --soft` / `--rates` print the reports.
+
+- **Normal / max seats + borderline questions** (2026-12-03): max seats per part (lectures +10% rounded,
+  labs/recitations = normal, editable); counts use normal seats; a lecture part that also fits in one meeting
+  fewer with max seats becomes a question (last year's count + enrollment shown), default round up, answer
+  saved per course; overflow warning on applied counts. Spring asks 4: 210 (9 or 8 lectures), 321 (8/7),
+  338 (2/1, last year 1 with 46 enrolled), INDE 410 (6/5).
+- **Cohort view** (Timetable -> By cohort): a cohort's courses, number of clash-free combinations, the 20 most
+  compact (fewest days, then shortest span) with Previous/Next, and remaining overlaps. From the cohort check.
+- **Agent vocabulary**: teach_count, max_load, instructor_blocked, fixed_section; KNOWN lists section ids.
+- **README Run** for Windows and Mac + `requirements.txt`.
+
 ## Next (in order)
-0. Ask the department: INDE times (taught by INDE, we may not control them); 502 needs 2 sections at 200 seats
+0. Ask the department: can we get last year's projections, so take rates can be computed properly?
+   Also: INDE times (taught by INDE, we may not control them); 502 needs 2 sections at 200 seats
    for 266 E4 students (is the cap real for a project course?).
-1. Add the new rule types (teach_count, max_load, …) to the general notes VOCAB in `agent/extract.py`.
+1. Real-LLM check of the new vocabulary on a few notes (only fake-LLM tests so far).
 2. Cards: an exact count (not only max) in the UI, and preferred days in the preference field.
 3. Upload: test on a real department file when one arrives; the course-type column is read but not used yet.
 4. Cross-page checks on both tabs (only "days vs. course days" exists so far); a progress state for slow
