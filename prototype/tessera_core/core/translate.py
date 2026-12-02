@@ -219,5 +219,39 @@ def apply_fixed_section(ctx, con: dict) -> None:
         ctx.model.Add(lit == 1).OnlyEnforceIf(on)
 
 
-GROUPS = {"no_clash_group": apply_no_clash_group, "teach_count": apply_teach_count,
+OVERLAP_SCALE = 10  # overlap cost unit = 0.1 expected student
+
+
+def overlap_weights(term, con: dict) -> dict[frozenset, int]:
+    """Section pair (different courses) -> cost. For every cohort taking both courses add
+    students / (sections of X * sections of Y): the cohort's students expected in BOTH sections if they
+    spread evenly. In units of 0.1 student, at least 1."""
+    acc: dict[frozenset, float] = {}
+    for co in con["params"]["cohorts"]:
+        courses = list(dict.fromkeys(term.canon(c) for c in co["course_ids"]))
+        for x, y in combinations(courses, 2):
+            sx, sy = term.sections_of(x), term.sections_of(y)
+            if not sx or not sy:
+                continue
+            share = co["students"] / (len(sx) * len(sy))
+            for a in sx:
+                for b in sy:
+                    k = frozenset((a.id, b.id))
+                    acc[k] = acc.get(k, 0) + share
+    return {k: max(1, round(v * OVERLAP_SCALE)) for k, v in acc.items()}
+
+
+def apply_cohort_overlap(ctx, con: dict) -> None:
+    """Soft, own objective level: each overlapping pair costs its weight. `apart` pairs never overlap
+    (used to ask "could this overlap be avoided?")."""
+    for (a, b) in con["params"].get("apart", []):
+        ctx.model.AddBoolOr([ctx.clash(ctx.term.section(a), ctx.term.section(b)).Not(), ctx.switch[con["id"]].Not()])
+    for k, w in overlap_weights(ctx.term, con).items():
+        if k in ctx.exempt:
+            continue
+        a, b = sorted(k)
+        ctx.overlaps.append((w, ctx.clash(ctx.term.section(a), ctx.term.section(b)), con["id"]))
+
+
+GROUPS = {"cohort_overlap": apply_cohort_overlap, "no_clash_group": apply_no_clash_group, "teach_count": apply_teach_count,
           "max_load": apply_max_load, "fixed_section": apply_fixed_section}

@@ -117,3 +117,54 @@ def test_ask_rejects_anything_not_exact(monkeypatch):
     answers = iter(["غ", "", "yes", "Y"])
     monkeypatch.setattr("builtins.input", lambda _: next(answers))
     assert agent_run.ask("?", False, {"y", "n"}) == "y"  # first three are refused
+
+
+# ------------------------------------------------------------------ release 3 rule types in the vocabulary
+
+
+def test_vocab_lists_every_solver_type_except_plan_made_ones():
+    from agent.extract import VOCAB
+    from core.input_check import SCHEMAS
+    missing = [t for t in SCHEMAS if f"- {t}:" not in VOCAB and t != "cohort_overlap"]  # cohort_overlap: from the plan
+    assert missing == []
+
+
+def test_known_entities_list_section_ids():
+    from agent.extract import known_entities
+    assert known_entities(copy.deepcopy(TERM))["courses"]["A"]["section_ids"] == ["A-1", "A-2"]
+
+
+def test_teach_count_from_notes():
+    llm = FakeLLM([{"constraints": [c("teach_count", instructor_id="p", course_id="A", exact=2)]}])
+    ex = extract("p teaches both sections of A", copy.deepcopy(TERM), llm)
+    assert not ex["rejected"] and ex["constraints"][0]["type"] == "teach_count"
+
+
+def test_max_load_from_notes():
+    llm = FakeLLM([{"constraints": [c("max_load", instructor_id="q", max=1)]}])
+    ex = extract("q can't teach more than one class", copy.deepcopy(TERM), llm)
+    assert not ex["rejected"] and ex["constraints"][0]["params"]["max"] == 1
+
+
+def test_instructor_blocked_soft_from_notes():
+    llm = FakeLLM([{"constraints": [c("instructor_blocked", hard=False, weight=3, instructor_id="r",
+                                      days="M", start="09:00", end="10:00")]}])
+    ex = extract("r would rather keep Monday 9-10 free", copy.deepcopy(TERM), llm)
+    assert not ex["rejected"] and ex["constraints"][0]["hard"] is False
+
+
+def test_fixed_section_from_notes():
+    llm = FakeLLM([{"constraints": [c("fixed_section", section_id="A-2", instructor_id="p")]}])
+    ex = extract("p teaches A section 2", copy.deepcopy(TERM), llm)
+    assert not ex["rejected"] and ex["constraints"][0]["params"]["section_id"] == "A-2"
+
+
+def test_input_check_rejects_bad_new_types():
+    bad = [c("teach_count", instructor_id="p", course_id="A", exact=1, max=2),   # exact AND max
+           c("max_load", hard=False, weight=3, instructor_id="p", max=2),          # hard-only type made soft
+           c("fixed_section", section_id="A-9", instructor_id="p")]                # unknown section
+    llm = FakeLLM([{"constraints": bad}, {"constraints": bad}])
+    ex = extract("p ...", copy.deepcopy(TERM), llm)
+    assert ex["constraints"] == [] and len(ex["rejected"]) == 3
+    errs = " ".join(e for r in ex["rejected"] for e in r["errors"])
+    assert "exact or max" in errs and "only be hard" in errs and "A-9" in errs

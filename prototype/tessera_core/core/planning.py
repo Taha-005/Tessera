@@ -46,6 +46,40 @@ def students(plan: dict, cid: str, also: list[str] = ()) -> tuple[int, list[str]
     return total, why
 
 
+def split_students(plan: dict, course: dict) -> tuple[int, int]:
+    """(our cohorts' students, other departments' students) for a course."""
+    codes = {course["id"], *course.get("also", [])}
+    ours = sum(cohort_students(plan, k) for k, cs in (plan.get("core_plan") or {}).items()
+               if codes & {norm_code(c) for c in cs})
+    other = sum(int(n or 0) for code in codes for n in ((plan.get("other_demand") or {}).get(code) or {}).values())
+    return ours, other
+
+
+def suggested_rate(plan: dict, course: dict) -> float | None:
+    """ESTIMATE: (last year's enrollment - other departments) / this year's cohort students, at most 1.
+    None ("no rate") when we have no cohort students or nothing is left after other departments."""
+    ours, other = split_students(plan, course)
+    enrolled = course.get("last_enrolled")
+    if enrolled is None or ours <= 0 or enrolled - other <= 0:
+        return None
+    return round(min(1.0, (enrolled - other) / ours), 2)
+
+
+def rate_used(plan: dict, course: dict) -> float | None:
+    """The department's choice: not set = not applied; "suggested" = the estimate; a number = their own."""
+    r = course.get("take_rate")
+    if r == "suggested":
+        return suggested_rate(plan, course)
+    return float(r) if isinstance(r, (int, float)) else None
+
+
+def effective_students(plan: dict, course: dict) -> int:
+    """Students used for section counts: cohorts x take rate (if chosen) + other departments as given."""
+    ours, other = split_students(plan, course)
+    r = rate_used(plan, course)
+    return (math.ceil(ours * r) if r is not None else ours) + other
+
+
 def part_names(course: dict) -> list[str]:
     return [p.get("name") or p["kind"] for p in course.get("components", [])]
 
@@ -61,7 +95,66 @@ def needed(course: dict, n_students: int) -> dict:
         return {"missing": missing or ["seats"]}
     sec_seats = seats.get("section") or min(seats[p] for p in parts)
     out = {p: max(1, math.ceil(n_students / seats[p])) for p in parts}
+    fewer = [q for q in borderline(course, n_students) if q["answer"] == "fewer"]
+    for q in fewer:  # the department chose overflow for this part: one meeting fewer
+        out[q["part"]] = q["fewer"]
+    if fewer and lecture_only(course):  # a lecture-only course's sections overflow with its lecture
+        sec_seats = max_seats(course).get("section", sec_seats)
     out["section"] = max(max(1, math.ceil(n_students / sec_seats)), *out.values())
+    return out
+
+
+OVERFLOW = 0.10  # lectures may take 10% more than normal seats; labs and recitations none
+
+
+def lecture_only(course: dict) -> bool:
+    comps = course.get("components", [])
+    return bool(comps) and all(p["kind"] == "lecture" for p in comps)
+
+
+def max_seats(course: dict) -> dict:
+    """Max seats per part (and per section): the course's own numbers, else lectures normal + 10% (rounded),
+    labs and recitations = normal. A section overflows only in a lecture-only course."""
+    seats = course.get("seats") or {}
+    kind = {(p.get("name") or p["kind"]): p["kind"] for p in course.get("components", [])}
+    out = {}
+    for k, v in seats.items():
+        if not v:
+            continue
+        lect = lecture_only(course) if k == "section" else kind.get(k) == "lecture"
+        out[k] = round(v * (1 + OVERFLOW)) if lect else v
+    out.update({k: int(v) for k, v in (course.get("max_seats") or {}).items() if v})
+    return out
+
+
+def borderline(course: dict, n_students: int) -> list[dict]:
+    """Lecture parts where the students ALSO fit in one meeting fewer using max seats: a question for the
+    department, not a decision. Default until answered: the higher count. Labs are never asked."""
+    seats, mx = course.get("seats") or {}, max_seats(course)
+    out = []
+    for p in course.get("components", []):
+        name = p.get("name") or p["kind"]
+        if p["kind"] != "lecture" or not seats.get(name) or n_students <= 0:
+            continue
+        more = math.ceil(n_students / seats[name])
+        if more > 1 and n_students <= (more - 1) * mx.get(name, seats[name]):
+            out.append({"part": name, "students": n_students, "more": more, "fewer": more - 1,
+                        "seats": seats[name], "max": mx[name], "empty_if_more": more * seats[name] - n_students,
+                        "per_meeting_if_fewer": math.ceil(n_students / (more - 1)),
+                        "answer": (course.get("borderline") or {}).get(name)})
+    return out
+
+
+def overflow(course: dict, n_students: int, have: dict) -> list[str]:
+    """Parts whose count only holds the students by using overflow seats (or not even then)."""
+    seats, mx = course.get("seats") or {}, max_seats(course)
+    out = []
+    for k, n in have.items():
+        if not seats.get(k) or not n or n_students <= n * seats[k]:
+            continue
+        per = math.ceil(n_students / n)
+        out.append(f"{k}: {n} x {seats[k]} seats < {n_students} students, ~{per} each"
+                   + (f" (max {mx.get(k)})" if n_students <= n * mx.get(k, 0) else f" - MORE THAN MAX {mx.get(k)}"))
     return out
 
 
@@ -130,7 +223,17 @@ def cohort_rules(plan: dict, offered: set[str]) -> tuple[list[dict], list[str]]:
     rules = [{"type": "no_clash_group", "hard": True,
               "params": {"cohort_id": ", ".join(who), "course_ids": list(keep), "mode": "every_section"},
               "source": f"core plan: {', '.join(who)}"} for keep, who in sets.items()]
+    cohorts = [{"id": who, "students": cohort_students(plan, who), "course_ids": list(keep)}
+               for keep, names in sets.items() for who in names]
+    if cohorts:
+        rules.append({"type": "cohort_overlap", "hard": False, "weight": 1, "params": {"cohorts": cohorts},
+                      "source": "core plan: fewest overlaps between courses each cohort needs"})
     return rules, notes
+
+
+def cohort_students(plan: dict, cohort: str) -> int:
+    prog, _, year = cohort.partition(" ")
+    return int(((plan.get("projections") or {}).get(year) or {}).get(prog) or 0)
 
 
 # ------------------------------------------------------------------ independent per-cohort check
@@ -161,7 +264,52 @@ def cohort_report(timetable: list[dict], plan: dict, offered: set[str]) -> list[
                 combos += 1
                 covered |= set(pick)
         every = [s for ss in secs.values() for s in ss]
+        n = cohort_students(plan, cohort)
+        pairs = [(a, b, n / (len(secs[x]) * len(secs[y]))) for i, x in enumerate(codes) for y in codes[i + 1:]
+                 for a in secs[x] for b in secs[y] if _clash(by_sec[a], by_sec[b])]
         out.append({"cohort": cohort, "courses": codes, "sections": {c: len(v) for c, v in secs.items()},
                     "combinations": combos, "ok": combos > 0,
-                    "sections_without_combination": [s for s in every if s not in covered]})
+                    "sections_without_combination": [s for s in every if s not in covered],
+                    "overlaps": len(pairs), "overlap_cost": round(sum(w for _, _, w in pairs), 1),
+                    "overlap_pairs": sorted(([a, b, round(w, 2)] for a, b, w in pairs), key=lambda p: -p[2])})
     return out
+
+
+def cohort_schedules(timetable: list[dict], plan: dict, offered: set[str], cohort: str, top: int = 20,
+                     contains: str | None = None) -> dict:
+    """One cohort's week, from the timetable only: its courses, how many clash-free combinations exist,
+    the `top` most compact ones (fewest days on campus, then the shortest total daily span), and the
+    overlaps that remain (from cohort_report)."""
+    rep = next((r for r in cohort_report(timetable, plan, offered) if r["cohort"] == cohort), None)
+    if rep is None:
+        return {"cohort": cohort, "courses": [], "combinations": 0, "schedules": [], "overlaps": []}
+    by_sec: dict[str, list[dict]] = {}
+    for row in timetable:
+        for sid in row.get("sections") or [row["section"]]:
+            by_sec.setdefault(sid, []).append(row)
+    secs = [sorted((s for s, rows in by_sec.items() if rows[0]["course"] == c), key=_num) for c in rep["courses"]]
+    found = []
+    for pick in product(*secs):
+        if any(_clash(by_sec[a], by_sec[b]) for i, a in enumerate(pick) for b in pick[i + 1:]):
+            continue
+        days: dict[str, list[int]] = {}
+        for sid in pick:
+            for r in by_sec[sid]:
+                for d in r["days"]:
+                    days.setdefault(d, []).extend([r["start"], r["end"]])
+        span = sum(max(v) - min(v) for v in days.values())
+        found.append((len(days), span, list(pick)))
+    found.sort()
+    if contains:  # only combinations with this section (e.g. a student already in 311-3)
+        found = [x for x in found if contains in x[2]]
+    return {"cohort": cohort, "courses": rep["courses"], "students": cohort_students(plan, cohort),
+            "combinations": rep["combinations"], "contains": contains,
+            "sections": [s for ss in secs for s in ss],
+            "schedules": [{"sections": p, "days": d, "minutes_on_campus": m} for d, m, p in found[:top]],
+            "overlaps": [{"a": a, "b": b, "students": w} for a, b, w in rep["overlap_pairs"]],
+            "overlap_cost": rep["overlap_cost"]}
+
+
+def _num(sid: str) -> tuple:
+    head, _, tail = sid.rpartition("-")
+    return (head, int(tail) if tail.isdigit() else 0)

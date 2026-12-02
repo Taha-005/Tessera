@@ -26,7 +26,10 @@ SCHEMAS: dict[str, dict[str, bool]] = {
     "max_load": {"instructor_id": True, "max": True},  # taught meetings (shared lecture = 1, TA parts = 0)
     "instructor_blocked": {"instructor_id": True, "days": True, "start": True, "end": True},
     "fixed_section": {"section_id": True, "instructor_id": True},
+    # core planning: as few overlaps as possible between courses a cohort needs (its own objective level)
+    "cohort_overlap": {"cohorts": True, "apart": False},
 }
+SOFT_ONLY = {"cohort_overlap"}
 HARD_ONLY = {"no_clash_group", "clash_exception", "teach_count", "max_load", "fixed_section"}
 NO_CLASH_MODES = {"every_section", "at_least_one"}
 
@@ -157,6 +160,18 @@ def check_constraints(constraints: list[dict], raw_term: dict) -> list[str]:
             errors.append(f"{where}: a soft constraint needs an integer weight >= 1")
         if not hard and t in HARD_ONLY:
             errors.append(f"{where}: {t} can only be hard for now")
+        if hard and t in SOFT_ONLY:
+            errors.append(f"{where}: {t} is always soft (hard: false, weight 1)")
+        if t == "cohort_overlap":
+            for co in c.get("params", {}).get("cohorts", []):
+                if not isinstance(co.get("students"), int) or co["students"] < 0:
+                    errors.append(f"{where}: cohort {co.get('id')!r} needs a whole number of students")
+                for cid in co.get("course_ids", []):
+                    if cid not in courses:
+                        errors.append(f"{where}: unknown course {cid!r} in cohort {co.get('id')!r}")
+            for pair in c.get("params", {}).get("apart", []):
+                if len(pair) != 2 or any(x not in sections for x in pair):
+                    errors.append(f"{where}: apart needs two known section ids, got {pair!r}")
         p = c.get("params", {})
         schema = SCHEMAS[t]
         for name in p:

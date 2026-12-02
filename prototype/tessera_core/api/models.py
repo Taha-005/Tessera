@@ -44,6 +44,11 @@ class Course(BaseModel):
     seats: dict[str, int] | None = None      # max seats: "section" and per part (meeting)
     plan_override: dict[str, int] | None = None  # department's own section / meeting counts
     seats_note: str | None = None            # e.g. "test value"
+    last_enrolled: int | None = None         # last year's enrollment (seat cap - seats left), from the export
+    take_rate: float | str | None = None     # None = not applied, "suggested" = the estimate, or own number
+    max_seats: dict[str, int] | None = None  # own max seats (default: lectures +10%, labs = normal)
+    borderline: dict[str, str] | None = None  # department's answer per lecture part: "more" / "fewer"
+    last_counts: dict[str, int] | None = None  # last year's sections / meetings per part (from the import)
     sections: list[Section]
 
 

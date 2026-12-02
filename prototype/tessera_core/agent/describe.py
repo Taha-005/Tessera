@@ -34,6 +34,9 @@ def describe(c: dict) -> str:
                 else "at least one clash-free combination exists")
         who = f"{p['cohort_id']}: " if p.get("cohort_id") else ""
         return f"{who}{', '.join(p['course_ids'])} can be taken together ({mode})"
+    if t == "cohort_overlap":
+        return ("Keep overlaps between courses a cohort needs as few as possible, weighted by students affected ("
+                + ", ".join(f"{c['id']} {c['students']}" for c in p["cohorts"]) + ")")
     if t == "clash_exception":
         return f"{p['a']} and {p['b']} MAY clash ({p['reason']})"
     if t == "teach_count":

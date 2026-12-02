@@ -122,7 +122,8 @@ def import_registrar(csv_text: str, faculty: list[tuple[str, str]] = (), pools: 
         sec_info.setdefault(crn, {"course": r["course"].strip(), "section": r["section"].strip(),
                                   "title": (r.get("title") or "").strip(),
                                   "primary": r["primary_instructor"].strip(),
-                                  "cap": int(r["seat_cap"]) if (r.get("seat_cap") or "").strip().isdigit() else 0})
+                                  "cap": int(r["seat_cap"]) if (r.get("seat_cap") or "").strip().isdigit() else 0,
+                                  "left": int(r["seats_left"]) if (r.get("seats_left") or "").strip().lstrip("-").isdigit() else None})
         key = (_hm(r["start"]), _hm(r["end"]))
         m = raw_meetings[crn].get(key)
         if m:
@@ -275,6 +276,9 @@ def import_registrar(csv_text: str, faculty: list[tuple[str, str]] = (), pools: 
                 units = cp.get("groups", []) + [[x] for x in caps if x not in grouped]
                 seats[cp["name"]] = mode(sum(caps[x] for x in g if x in caps) for g in units)
             course["seats"] = seats
+            left = [sec_info[c]["left"] for c in crns]
+            if all(x is not None for x in left):  # last year's enrollment = seat cap - seats left, summed
+                course["last_enrolled"] = sum(max(0, sec_info[c]["cap"] - sec_info[c]["left"]) for c in crns)
         if pools:
             last_year: dict[str, int] = {}
             for x in sections:
@@ -284,6 +288,8 @@ def import_registrar(csv_text: str, faculty: list[tuple[str, str]] = (), pools: 
             lab_only = all(cp["teacher"] == "ta" for cp in comps)
             course["pool"] = [] if lab_only else sorted(last_year)
             course["last_year"] = last_year  # a hint for the screen, never a rule
+        from core.planning import current
+        course["last_counts"] = current(course)  # last year's sections and meetings per part, for comparison
         also = [b for b, a in alias.items() if a == cid]
         if also:
             course["also"] = also
