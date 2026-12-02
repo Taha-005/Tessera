@@ -46,7 +46,16 @@ Tests: `.venv\Scripts\python -m pytest -q tests` (122 pass, fake LLM). Real scal
   and mappings are remembered by header set. On 5 made-up files the real LLM mapped all 5 correctly
   ($0.013); code's guess alone also got all 5 right. 147 tests.
 
+- **Core planning** (2026-12-02, `core/planning.py`, `api/planning.py`, `Planning.tsx`): Planning tab (projections,
+  other departments, core plan grid, outside list, Make cohort rules, cohort check); Courses tab "Seats and sections
+  needed" (seats per section and per part from last year's caps, students, needed vs now, overrides, Apply).
+  Real Spring core (`scripts/spring_core.py`, meeting data in `data/real/spring_plan.json`): last year's counts
+  SOLVED 2.8 s / 98 sections; computed counts SOLVED 5.3 s / 125 sections; checker PASS both; all 12 cohorts OK.
+  INDE seats = 40 (TEST VALUE). App on Spring: launch config `backend-spring` (workspace_spring.json).
+
 ## Next (in order)
+0. Ask the department: INDE times (taught by INDE, we may not control them); 502 needs 2 sections at 200 seats
+   for 266 E4 students (is the cap real for a project course?).
 1. Add the new rule types (teach_count, max_load, …) to the general notes VOCAB in `agent/extract.py`.
 2. Cards: an exact count (not only max) in the UI, and preferred days in the preference field.
 3. Upload: test on a real department file when one arrives; the course-type column is read but not used yet.

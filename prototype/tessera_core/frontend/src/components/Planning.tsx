@@ -1,0 +1,155 @@
+import { useEffect, useState } from 'react'
+import { api, type Workspace } from '../api/client'
+import { useChange } from '../state'
+
+type Plan = {
+  programs: string[]; cohorts: string[]; projections: Record<string, Record<string, number>>
+  core_plan: Record<string, string[]>; other_demand: Record<string, Record<string, number>>; outside: string[]
+}
+type Counts = Record<string, number> & { missing?: never }
+type PlanRow = { students: number; from: string[]; need: Counts | { missing: string[] }; computed: Counts | { missing: string[] }; now: Counts }
+type CohortRow = { cohort: string; courses: string[]; sections: Record<string, number>; combinations: number; ok: boolean; sections_without_combination: string[] }
+
+const EMPTY: Plan = { programs: ['CSE', 'CCE', 'ECE'], cohorts: ['E1', 'E2', 'E3', 'E4'], projections: {}, core_plan: {}, other_demand: {}, outside: [] }
+const num = (v: string) => Math.max(0, Number(v) || 0)
+const same = (a: object, b: object) => { const x = a as Record<string, number>, y = b as Record<string, number>; return Object.keys(x).length === Object.keys(y).length && Object.keys(x).every((k) => x[k] === y[k]) }
+
+/** Projections (cohort x program), other departments, core plan grid, cohort rules. */
+export function PlanningTab({ ws }: { ws: Workspace }) {
+  const change = useChange()
+  const saved = (ws.planning as Plan | null) ?? EMPTY
+  const [p, setP] = useState<Plan>(saved)
+  useEffect(() => setP((ws.planning as Plan | null) ?? EMPTY), [ws.planning])
+  const dirty = JSON.stringify(p) !== JSON.stringify(saved)
+  const save = () => change.mutate(() => api.PUT('/api/planning', { body: p }))
+  const offered = new Set(ws.courses.flatMap((c) => [c.id, ...(c.also ?? [])]))
+  const missing = [...new Set(Object.values(p.core_plan).flat())].filter((c) => !offered.has(c) && !p.outside.includes(c))
+  const report = (ws.cohort_report ?? []) as CohortRow[]
+
+  const setProj = (y: string, prog: string, v: string) =>
+    setP({ ...p, projections: { ...p.projections, [y]: { ...p.projections[y], [prog]: num(v) } } })
+  const demandText = Object.entries(p.other_demand).map(([c, d]) => `${c}: ${Object.entries(d).map(([k, v]) => `${k} ${v}`).join(', ')}`).join('\n')
+  const parseDemand = (t: string) => Object.fromEntries(t.split('\n').filter((l) => l.includes(':')).map((l) => {
+    const [c, rest] = l.split(':')
+    return [c.trim(), Object.fromEntries(rest.split(',').map((x) => x.trim().split(/\s+/)).filter((x) => x.length === 2).map(([k, v]) => [k, num(v)]))]
+  }))
+
+  return (
+    <div className="flex flex-col gap-2 text-[12px]">
+      <section className="panel p-3">
+        <div className="mb-2 flex items-center justify-between">
+          <h2 className="m-0 text-[15px] font-semibold text-ink">Projections (students per cohort)</h2>
+          <button className="btn-primary" disabled={!dirty || change.isPending} onClick={save}>{dirty ? 'Save planning' : 'Saved'}</button>
+        </div>
+        <table aria-label="Projections">
+          <thead><tr className="text-muted"><th className="px-2 text-left" />{p.programs.map((g) => <th key={g} className="px-2">{g}</th>)}</tr></thead>
+          <tbody>{p.cohorts.map((y) => (
+            <tr key={y}><td className="px-2 font-semibold">{y}</td>{p.programs.map((g) => (
+              <td key={g} className="px-1"><input className="field w-16 text-right" aria-label={`${g} ${y}`} value={p.projections[y]?.[g] ?? ''}
+                onChange={(e) => setProj(y, g, e.target.value)} /></td>))}</tr>))}</tbody>
+        </table>
+        <h3 className="mb-1 mt-3 text-[13px] font-semibold text-ink">Other departments</h3>
+        <div className="mb-1 text-muted">One course per line, like “EECE 210: INDE 120, MECH 170”.</div>
+        <textarea className="field h-16 w-[420px] font-mono" aria-label="Other departments" defaultValue={demandText} key={demandText}
+          onBlur={(e) => setP({ ...p, other_demand: parseDemand(e.target.value) })} />
+      </section>
+
+      <section className="panel p-3">
+        <h2 className="m-0 mb-2 text-[15px] font-semibold text-ink">Core plan (courses each cohort takes this term)</h2>
+        <table className="w-full" aria-label="Core plan">
+          <thead><tr className="text-muted"><th className="px-2 text-left" />{p.programs.map((g) => <th key={g} className="px-2 text-left">{g}</th>)}</tr></thead>
+          <tbody>{p.cohorts.map((y) => (
+            <tr key={y} className="border-t border-line"><td className="px-2 font-semibold">{y}</td>{p.programs.map((g) => {
+              const k = `${g} ${y}`
+              return <td key={g} className="px-1 py-1"><input className="field w-full" aria-label={`Core plan ${k}`}
+                defaultValue={(p.core_plan[k] ?? []).join(', ')} key={(p.core_plan[k] ?? []).join(',')}
+                onBlur={(e) => setP({ ...p, core_plan: { ...p.core_plan, [k]: e.target.value.split(',').map((x) => x.trim()).filter(Boolean) } })} /></td>
+            })}</tr>))}</tbody>
+        </table>
+        <div className="mt-2">Outside our schedule (ignored): <input className="field w-48" aria-label="Outside our schedule" defaultValue={p.outside.join(', ')} key={p.outside.join(',')}
+          onBlur={(e) => setP({ ...p, outside: e.target.value.split(',').map((x) => x.trim()).filter(Boolean) })} /></div>
+        {missing.length > 0 && <div className="mt-2 text-[#b35c00]">Not in the offering: {missing.map((c) => (
+          <button key={c} className="btn ml-1" onClick={() => change.mutate(() => api.POST('/api/planning/add-course', { body: { id: c } }))}>Add {c}</button>))}
+          <span className="ml-1 text-muted">(standard lecture slots, seats to fill in on Courses)</span></div>}
+        <div className="mt-3 flex items-center gap-2">
+          <button className="btn-primary" disabled={dirty || change.isPending} onClick={() => change.mutate(() => api.POST('/api/planning/cohort-rules'))}>
+            Make cohort rules
+          </button>
+          <span className="text-muted">Each cohort’s courses must fit together, whichever section a student is in (hard rule). Replaces earlier cohort rules.</span>
+        </div>
+        {(ws.groups_report ?? []).length > 0 && <ul className="mb-0 mt-1 text-muted">{(ws.groups_report ?? []).map((n) => <li key={n}>{n}</li>)}</ul>}
+      </section>
+
+      {report.length > 0 && <section className="panel p-3">
+        <h2 className="m-0 mb-2 text-[15px] font-semibold text-ink">Cohort check (last solve)</h2>
+        <table aria-label="Cohort check"><thead><tr className="text-left text-muted"><th className="px-2">Cohort</th><th className="px-2">Courses (sections)</th><th className="px-2">Clash-free combinations</th></tr></thead>
+          <tbody>{report.map((r) => (
+            <tr key={r.cohort} className="border-t border-line"><td className="px-2 font-semibold">{r.cohort}</td>
+              <td className="px-2">{r.courses.map((c) => `${c} (${r.sections[c]})`).join(', ')}</td>
+              <td className={`px-2 ${r.ok && !r.sections_without_combination.length ? 'text-[#1d6b2f]' : 'text-brand'}`}>
+                {r.ok ? `${r.combinations}` : 'none'}{r.sections_without_combination.length > 0 && ` · no fit for ${r.sections_without_combination.join(', ')}`}</td></tr>))}</tbody>
+        </table>
+      </section>}
+    </div>
+  )
+}
+
+/** Courses tab: students, seats per section and per part, sections needed (override), Apply. */
+export function SeatsTable({ ws }: { ws: Workspace }) {
+  const change = useChange()
+  const rows = (ws.plan_counts ?? {}) as Record<string, PlanRow>
+  const [open, setOpen] = useState(true)
+  if (!ws.planning) return null
+  const put = (i: number, key: 'seats' | 'plan_override', name: string, v: string) => {
+    const courses = ws.courses.map((c, j) => {
+      if (j !== i) return c
+      const cur = { ...((c[key] as Record<string, number> | null) ?? {}) }
+      if (v.trim() === '') delete cur[name]; else cur[name] = num(v)
+      return { ...c, [key]: cur, ...(key === 'seats' ? { seats_note: null } : {}) }
+    })
+    change.mutate(() => api.PUT('/api/offering', { body: { term_name: ws.term_name, slot_kinds: ws.slot_kinds, courses, instructors: ws.instructors } }))
+  }
+  const fmt = (c: Record<string, number>) => Object.entries(c).filter(([k]) => k !== 'section').map(([k, v]) => `${k} ${v}`).join(', ')
+  const differs = ws.courses.filter((c) => { const r = rows[c.id]; return r && r.students > 0 && !('missing' in r.need) && !same(r.need, r.now) })
+  return (
+    <section className="panel mb-2 p-3 text-[12px]">
+      <div className="flex items-center justify-between">
+        <button className="m-0 text-[15px] font-semibold text-ink" onClick={() => setOpen(!open)}>{open ? '▾' : '▸'} Seats and sections needed</button>
+        <button className="btn-primary" disabled={!differs.length || change.isPending} onClick={() => change.mutate(() => api.POST('/api/planning/apply', { body: {} }))}>
+          Apply all ({differs.length})
+        </button>
+      </div>
+      {open && <table className="mt-2 w-full" aria-label="Seats and sections needed">
+        <thead><tr className="text-left text-muted"><th className="px-2">Course</th><th className="px-2">Students</th><th className="px-2">Max seats (section · per part)</th><th className="px-2">Needed</th><th className="px-2">Now</th><th className="px-2">Override</th><th /></tr></thead>
+        <tbody>{ws.courses.map((c, i) => {
+          const r = rows[c.id]
+          if (!r) return null
+          const parts = (c.components ?? []).map((p) => p.name ?? p.kind)
+          const seats = (c.seats ?? {}) as Record<string, number>
+          const over = (c.plan_override ?? {}) as Record<string, number>
+          const need = r.need as Record<string, number> & { missing?: string[] }
+          const done = !need.missing && same(r.need, r.now)
+          return (
+            <tr key={c.id} className="border-t border-line align-top">
+              <td className="px-2 py-1 font-semibold">{c.id}</td>
+              <td className="px-2 py-1" title={r.from.join(' + ')}>{r.students || <span className="text-muted">none</span>}{r.from.length > 0 && <div className="text-[11px] text-muted">{r.from.join(' + ')}</div>}</td>
+              <td className="px-2 py-1">{['section', ...parts].map((k) => (
+                <label key={k} className="mr-2 whitespace-nowrap">{k} <input className="field w-12 text-right" aria-label={`${c.id} seats ${k}`} defaultValue={seats[k] ?? ''} key={`${seats[k]}`}
+                  onBlur={(e) => e.target.value !== String(seats[k] ?? '') && put(i, 'seats', k, e.target.value)} /></label>))}
+                {c.seats_note && <span className="rounded-full bg-[#fff1e0] px-1.5 text-[10px] text-[#b35c00]">{c.seats_note}</span>}</td>
+              <td className="px-2 py-1">{need.missing ? <span className="text-[#b35c00]">enter seats ({need.missing.join(', ')})</span>
+                : <><b>{need.section}</b> sections<div className="text-[11px] text-muted">{fmt(need)}</div></>}</td>
+              <td className="px-2 py-1">{r.now.section}<div className="text-[11px] text-muted">{fmt(r.now)}</div></td>
+              <td className="px-2 py-1">{parts.map((k) => (
+                <label key={k} className="mr-2 whitespace-nowrap">{k} <input className="field w-10 text-right" aria-label={`${c.id} override ${k}`} defaultValue={over[k] ?? ''} key={`${over[k]}`}
+                  onBlur={(e) => e.target.value !== String(over[k] ?? '') && put(i, 'plan_override', k, e.target.value)} /></label>))}</td>
+              <td className="px-2 py-1">{r.students > 0 && !need.missing && !done &&
+                <button className="btn" onClick={() => change.mutate(() => api.POST('/api/planning/apply', { body: { course_ids: [c.id] } }))}>Apply</button>}
+                {done && r.students > 0 && <span className="text-[#1d6b2f]">✓</span>}</td>
+            </tr>
+          )
+        })}</tbody>
+      </table>}
+    </section>
+  )
+}

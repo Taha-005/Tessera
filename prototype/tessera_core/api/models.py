@@ -41,6 +41,9 @@ class Course(BaseModel):
     slot_kinds: list[str] | None = None
     pool: list[str] | None = None            # who can teach it (the solver picks per teaching unit)
     last_year: dict[str, int] | None = None  # hint from the import, never a rule
+    seats: dict[str, int] | None = None      # max seats: "section" and per part (meeting)
+    plan_override: dict[str, int] | None = None  # department's own section / meeting counts
+    seats_note: str | None = None            # e.g. "test value"
     sections: list[Section]
 
 
@@ -65,7 +68,7 @@ class Rule(BaseModel):
     params: dict[str, Any] = Field(default_factory=dict)
     source: str | None = None
     status: RuleStatus
-    origin: Literal["agent", "form", "answer", "import", "card"]
+    origin: Literal["agent", "form", "answer", "import", "card", "plan"]
     card: str | None = None        # professor card this rule comes from
     card_field: str | None = None
     text: str
@@ -213,6 +216,9 @@ class Workspace(BaseModel):
     cards: dict[str, Any] = Field(default_factory=dict)
     card_checks: dict[str, list[str]] = Field(default_factory=dict)
     paste_report: dict[str, Any] | None = None
+    planning: dict[str, Any] | None = None
+    plan_counts: dict[str, Any] = Field(default_factory=dict)
+    cohort_report: list[dict[str, Any]] = Field(default_factory=list)
     saved_at: str | None
 
 

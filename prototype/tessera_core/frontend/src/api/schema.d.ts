@@ -562,14 +562,100 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/planning": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put Plan */
+        put: operations["put_plan_api_planning_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/planning/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Apply */
+        post: operations["apply_api_planning_apply_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/planning/add-course": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Course
+         * @description A course from the plan that is not in the export (e.g. INDE 301): a standard lecture, seats empty.
+         */
+        post: operations["add_course_api_planning_add_course_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/planning/cohort-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cohort Rules
+         * @description Each cohort's scheduled courses -> one hard take-together rule (replaces earlier plan rules).
+         */
+        post: operations["cohort_rules_api_planning_cohort_rules_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AddCourseIn */
+        AddCourseIn: {
+            /** Id */
+            id: string;
+            /** Title */
+            title?: string | null;
+        };
         /** AnswerIn */
         AnswerIn: {
             /** Answer */
             answer: string;
+        };
+        /** ApplyIn */
+        ApplyIn: {
+            /** Course Ids */
+            course_ids?: string[] | null;
         };
         /** CardIn */
         CardIn: {
@@ -633,6 +719,16 @@ export interface components {
             last_year?: {
                 [key: string]: number;
             } | null;
+            /** Seats */
+            seats?: {
+                [key: string]: number;
+            } | null;
+            /** Plan Override */
+            plan_override?: {
+                [key: string]: number;
+            } | null;
+            /** Seats Note */
+            seats_note?: string | null;
             /** Sections */
             sections: components["schemas"]["Section"][];
         };
@@ -760,6 +856,31 @@ export interface components {
         PasteIn: {
             /** Text */
             text: string;
+        };
+        /** PlanIn */
+        PlanIn: {
+            /** Programs */
+            programs?: string[];
+            /** Cohorts */
+            cohorts?: string[];
+            /** Projections */
+            projections?: {
+                [key: string]: {
+                    [key: string]: number;
+                };
+            };
+            /** Core Plan */
+            core_plan?: {
+                [key: string]: string[];
+            };
+            /** Other Demand */
+            other_demand?: {
+                [key: string]: {
+                    [key: string]: number;
+                };
+            };
+            /** Outside */
+            outside?: string[];
         };
         /** Professor */
         Professor: {
@@ -889,7 +1010,7 @@ export interface components {
              * Origin
              * @enum {string}
              */
-            origin: "agent" | "form" | "answer" | "import" | "card";
+            origin: "agent" | "form" | "answer" | "import" | "card" | "plan";
             /** Card */
             card?: string | null;
             /** Card Field */
@@ -1127,6 +1248,18 @@ export interface components {
             paste_report?: {
                 [key: string]: unknown;
             } | null;
+            /** Planning */
+            planning?: {
+                [key: string]: unknown;
+            } | null;
+            /** Plan Counts */
+            plan_counts?: {
+                [key: string]: unknown;
+            };
+            /** Cohort Report */
+            cohort_report?: {
+                [key: string]: unknown;
+            }[];
             /** Saved At */
             saved_at: string | null;
         };
@@ -2076,6 +2209,125 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_plan_api_planning_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workspace"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    apply_api_planning_apply_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApplyIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workspace"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_course_api_planning_add_course_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddCourseIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workspace"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cohort_rules_api_planning_cohort_rules_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workspace"];
                 };
             };
         };
