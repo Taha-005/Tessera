@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { api, type Workspace } from './api/client'
 import { OfferingPanel } from './components/Offering'
+import { PlanningTab, SeatsTable } from './components/Planning'
 import { NotesPanel, RulesPanel } from './components/Rules'
 import { ProfessorsTab } from './components/Professors'
 import { SolvePanel } from './components/Solve'
@@ -80,7 +81,7 @@ function Header({ ws }: { ws?: Workspace }) {
   )
 }
 
-type Tab = 'courses' | 'professors' | 'rules' | 'timetable'
+type Tab = 'planning' | 'courses' | 'professors' | 'rules' | 'timetable'
 
 /** Four tabs in working order, each with a counter of what needs attention. */
 function Workbench({ ws }: { ws: Workspace }) {
@@ -94,6 +95,7 @@ function Workbench({ ws }: { ws: Workspace }) {
   const noTeacher = res?.no_teacher?.length ?? 0
   const tt = !res ? '' : res.status.startsWith('SOLVED') ? (noTeacher ? `Solved · ${noTeacher} no teacher` : 'Solved') : res.status === 'INVALID_INPUT' ? 'Fix input' : 'Conflict'
   const tabs: [Tab, string, string][] = [
+    ['planning', 'Planning', ws.planning ? '' : 'not set'],
     ['courses', 'Courses', [ws.term_errors.length && `${ws.term_errors.length} errors`, nobody && `${nobody} without teacher`].filter(Boolean).join(' · ')],
     ['professors', 'Professors', unused ? `${unused} with nothing to teach` : ''],
     ['rules', 'Rules', waiting ? `${waiting} to review` : ''],
@@ -114,7 +116,8 @@ function Workbench({ ws }: { ws: Workspace }) {
         ))}
       </nav>
       <main className="min-h-0 flex-1 overflow-y-auto bg-frame p-2">
-        {tab === 'courses' && <OfferingPanel ws={ws} />}
+        {tab === 'planning' && <PlanningTab ws={ws} />}
+        {tab === 'courses' && <><SeatsTable ws={ws} /><OfferingPanel ws={ws} /></>}
         {tab === 'professors' && <ProfessorsTab ws={ws} />}
         {tab === 'rules' && <div className="flex flex-col gap-2"><NotesPanel ws={ws} /><RulesPanel ws={ws} /></div>}
         {tab === 'timetable' && <div className="flex h-full min-h-[70vh] flex-col"><SolvePanel ws={ws} timetable={<Timetable ws={ws} />} /></div>}

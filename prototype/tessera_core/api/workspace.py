@@ -68,6 +68,7 @@ def empty() -> dict:
         "mappings": {},         # approved upload column mappings, by header signature
         "paste_report": None,   # last pasted big text: sentences per card, general, unclear names
         "llm_sent": [],         # audit: masked text sent to the LLM (last 50 messages)
+        "planning": None,       # projections, core plan, other-department demand (core/planning.py)
         "saved_at": None,
     }
 
@@ -244,4 +245,11 @@ def view(ws: dict) -> dict:
     out["term_errors"] = term_errors(ws)
     from api.cards import card_checks
     out["card_checks"] = card_checks(ws)
+    from api.planning import plan_view
+    out["plan_counts"] = plan_view(ws)
+    res = ws.get("result")
+    if ws.get("planning") and res and res.get("timetable"):
+        from core.planning import cohort_report
+        offered = {c["id"] for c in ws["courses"]}
+        out["cohort_report"] = cohort_report(res["timetable"], ws["planning"], offered)
     return out

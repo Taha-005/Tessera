@@ -17,6 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from agent.llm import OpenRouterLLM
 from api.cards import router as cards_router
 from api.routes import router
+from api.planning import router as planning_router
 from api.upload import router as upload_router
 from api.workspace import ROOT, Store
 
@@ -31,6 +32,7 @@ def create_app(workspace_path: str | Path | None = None,
     app.include_router(router)
     app.include_router(cards_router)
     app.include_router(upload_router)
+    app.include_router(planning_router)
     dist = ROOT / "frontend" / "dist"
     if dist.exists():
         app.mount("/", StaticFiles(directory=dist, html=True), name="ui")

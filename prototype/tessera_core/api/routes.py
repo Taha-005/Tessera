@@ -183,7 +183,8 @@ def import_registrar_export(body: m.ImportRegistrarIn, req: Request):
         except (ValueError, KeyError) as e:
             raise HTTPException(422, f"This does not look like a registrar export: {e}") from None
         ws = {**empty(), "settings": s.ws["settings"], "faculty": s.ws.get("faculty", []),
-              "notes": s.ws["notes"], "usage": s.ws["usage"], "llm_log": s.ws["llm_log"]}
+              "notes": s.ws["notes"], "usage": s.ws["usage"], "llm_log": s.ws["llm_log"],
+              "planning": s.ws.get("planning")}
         ws["term_name"] = f"{raw['term']} (imported)" if raw["term"] else "Imported term"
         ws["slot_kinds"], ws["courses"], ws["people"] = raw["slot_kinds"], raw["courses"], raw["people"]
         ws["instructors"] = sorted(set(raw["instructors"]) | {n for n in raw["people"]})

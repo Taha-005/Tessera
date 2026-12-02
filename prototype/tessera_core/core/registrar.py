@@ -121,7 +121,8 @@ def import_registrar(csv_text: str, faculty: list[tuple[str, str]] = (), pools: 
         crn = r["crn"]
         sec_info.setdefault(crn, {"course": r["course"].strip(), "section": r["section"].strip(),
                                   "title": (r.get("title") or "").strip(),
-                                  "primary": r["primary_instructor"].strip()})
+                                  "primary": r["primary_instructor"].strip(),
+                                  "cap": int(r["seat_cap"]) if (r.get("seat_cap") or "").strip().isdigit() else 0})
         key = (_hm(r["start"]), _hm(r["end"]))
         m = raw_meetings[crn].get(key)
         if m:
@@ -265,6 +266,15 @@ def import_registrar(csv_text: str, faculty: list[tuple[str, str]] = (), pools: 
                 s["parts"] = [n for n in names if n not in lacking[sid[c]]]
             sections.append(s)
         course = {"id": cid, "title": title, "components": comps, "sections": sections}
+        caps = {sid[c]: sec_info[c]["cap"] for c in crns}
+        if all(caps.values()):  # last year's seat caps: per section, and per meeting of each part
+            mode = lambda xs: Counter(xs).most_common(1)[0][0]  # noqa: E731
+            seats = {"section": mode(caps.values())}
+            for cp in comps:
+                grouped = {x for g in cp.get("groups", []) for x in g}
+                units = cp.get("groups", []) + [[x] for x in caps if x not in grouped]
+                seats[cp["name"]] = mode(sum(caps[x] for x in g if x in caps) for g in units)
+            course["seats"] = seats
         if pools:
             last_year: dict[str, int] = {}
             for x in sections:
