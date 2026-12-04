@@ -55,7 +55,7 @@ def empty() -> dict:
         "relaxed": [],          # preference ids the user chose to relax
         "result": None,
         "explanation": None,
-        "settings": {"time_limit": 30, "solve_mode": "students_profs"},
+        "settings": {"time_limit": 120, "solve_mode": "students_profs"},
         "usage": {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "cost_usd": 0.0, "seconds": 0.0},
         "llm_log": [],
         "history": [],          # offering changes made by conflict fixes

@@ -7,8 +7,10 @@ The workspace lives in the database (TESSERA_DB, db/store.py): one entry per ter
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
 from pathlib import Path
+from typing import IO
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -24,14 +26,43 @@ from api.assistant import router as assistant_router
 from api.planning import router as planning_router
 from api.upload import router as upload_router
 from api.workspace import ROOT
-from db.engine import app_mode
+from db.engine import app_mode, db_path
 from db.store import DbStore
 from db.workspace import Stale
+
+
+_HELD: dict[str, IO] = {}
+
+
+class SecondBackend(RuntimeError):
+    pass
+
+
+def hold_backend_lock() -> None:
+    """One backend per database. A second one (e.g. an old process left running) writes the same workspace, so
+    every save from the page is answered 409 "stale". Locks <db>.lock for the life of this process."""
+    path = str(db_path().with_suffix(".lock"))
+    if path in _HELD:
+        return
+    f = open(path, "a+")
+    try:
+        if os.name == "nt":
+            import msvcrt
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        f.close()
+        raise SecondBackend(f"another Tessera backend is already using {db_path()}: stop it first") from None
+    _HELD[path] = f
 
 
 def create_app(workspace_path: str | Path | None = None,
                llm_factory: Callable[[], object] | None = None) -> FastAPI:
     # workspace_path is no longer used (the workspace is in the database); kept so callers need not change.
+    hold_backend_lock()
     app = FastAPI(title="Tessera", version="0.1.0")
     app.state.mode = app_mode()
     app.state.store = DbStore()

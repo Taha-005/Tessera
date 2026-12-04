@@ -276,16 +276,19 @@ function Workbench({ ws }: { ws: Workspace }) {
 function TimeLimit({ ws }: { ws: Workspace }) {
   const change = useChange()
   return (
-    <label className="flex items-center gap-2 text-[12px] text-muted">
+    <div className="text-[12px] text-muted">
+    <label className="flex items-center gap-2">
       Solver time limit
       <select
         className="field"
         value={ws.settings.time_limit}
         onChange={(e) => change.mutate(() => api.PUT('/api/settings', { body: { time_limit: Number(e.target.value), solve_mode: ws.settings.solve_mode } }))}
       >
-        {[10, 30, 60, 120, 300].map((s) => <option key={s} value={s}>{s} s</option>)}
+        {[60, 120, 300, 600, 1200].map((s) => <option key={s} value={s}>{s / 60} min</option>)}
       </select>
     </label>
+    {change.isError && <div className="text-brand" role="alert">Not saved: {change.error.message}</div>}
+    </div>
   )
 }
 
