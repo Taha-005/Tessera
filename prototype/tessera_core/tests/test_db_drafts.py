@@ -12,6 +12,7 @@ from db.models import ChangeLog, ScheduleVersion
 from db.store import POINTER, pointers
 from tests.db_helpers import _template, add_term, client, db  # noqa: F401  (fixtures)
 from tests.test_db_schedules import workspace
+from tests.test_dept_rules import add_prof_pref
 
 
 def start(client) -> str:
@@ -22,6 +23,7 @@ def start(client) -> str:
     with store.lock:
         store.ws.update(ws)
         store.ws["settings"]["time_limit"] = 5
+        add_prof_pref(store.ws)
         store.save()
     return tid
 

@@ -196,24 +196,50 @@ def test_b_professors_first_makes_only_professor_preferences_hard_and_reports_cl
     assert {p["id"] for p in res["clashes"][0]["preferences"]} == {"P1", "P2"}
 
 
-def test_solve_runs_a_and_b_side_by_side_without_a_hint_and_keeps_both_as_drafts(tmp_path, monkeypatch):
+def add_prof_pref(ws: dict) -> None:
+    """One approved professor preference, so Compare runs B and then A (without it A = B: one solve)."""
+    ws["rules"].append({"id": "PP1", "type": "instructor_days", "hard": False, "weight": 1, "status": "approved",
+                        "source": "test", "origin": "form", "params": {"instructor_id": ws["instructors"][0],
+                                                     "allowed_patterns": ["MWF", "TR"]}})
+
+
+def test_solve_runs_b_then_a_from_b_and_keeps_both_as_drafts(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     from api import routes
     from api.main import create_app
     seen = []
     real_a, real_b = routes._solve_a, routes._solve_b
-    monkeypatch.setattr(routes, "_solve_a", lambda t, r, lim: (seen.append("a"), real_a(t, r, 5))[1])
+    monkeypatch.setattr(routes, "_solve_a", lambda t, r, lim, start=None: (seen.append(("a", bool(start))),
+                                                                              real_a(t, r, 5, start))[1])
     monkeypatch.setattr(routes, "_solve_b", lambda t, r, lim, rel: (seen.append("b"), real_b(t, r, 5, rel))[1])
     c = TestClient(create_app(tmp_path / "ws.json", None))
-    c.post("/api/workspace/example", json={"which": "hard"})
+    c.post("/api/workspace/example", json={"which": "prefs"})
+    add_prof_pref(c.app.state.store.ws)
     out = c.post("/api/solve/compare").json()
-    assert sorted(seen) == ["a", "b"]
+    assert seen == ["b", ("a", True)]  # B first, A starts from B's timetable
     cmp_ = out["compare"]
     assert cmp_["shown"] == "a" and cmp_["used"] is None and out["result"] is None  # drafts until Use
     assert cmp_["a"]["solve_mode"] == "students" and cmp_["b"]["solve_mode"] == "professors_first"
     assert "_start" not in cmp_["a"] and "_start" not in cmp_["b"]
     used = c.post("/api/solve/compare/use", json={"which": "b"}).json()
     assert used["result"]["solve_mode"] == "professors_first" and used["compare"]["used"] == "b"
+    total = lambda k: sum((cmp_["summary"][k].get("overlaps") or {}).values())  # noqa: E731
+    assert total("a") <= total("b") and not cmp_["same"]
+
+
+def test_no_professor_preferences_solves_once_a_equals_b(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from api import routes
+    from api.main import create_app
+    seen = []
+    real_a = routes._solve_a
+    monkeypatch.setattr(routes, "_solve_a", lambda t, r, lim, start=None: (seen.append("a"), real_a(t, r, 5, start))[1])
+    monkeypatch.setattr(routes, "_solve_b", lambda *a: seen.append("b"))
+    c = TestClient(create_app(tmp_path / "ws.json", None))
+    c.post("/api/workspace/example", json={"which": "hard"})
+    cmp_ = c.post("/api/solve/compare").json()["compare"]
+    assert seen == ["a"] and cmp_["same"] and cmp_["a"]["timetable"] == cmp_["b"]["timetable"]
+    assert cmp_["summary"]["a"] == cmp_["summary"]["b"]
 
 
 def test_health_reports_the_commit_and_progress_is_empty_when_idle(tmp_path):

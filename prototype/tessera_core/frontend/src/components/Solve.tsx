@@ -164,7 +164,8 @@ function Conflict(p: {
 }
 
 type Summary = Record<string, unknown> & { overlaps?: Record<string, number>; taught_meetings?: Record<string, number>; mwf_tr?: Record<string, number>; lectures_after_17?: string[]; dept_broken?: string[]; warnings?: string[]; note?: string | null; preferences_unmet?: string[] }
-type Compare = { at: string; shown?: 'a' | 'b' | null; used?: 'a' | 'b' | null; summary: { a: Summary; b: Summary } }
+type Compare = { at: string; shown?: 'a' | 'b' | null; used?: 'a' | 'b' | null; same?: boolean; a?: { a_is_b?: boolean }
+  summary: { a: Summary; b: Summary } }
 const compareOf = (ws: Workspace) => (ws as unknown as { compare?: Compare | null }).compare
 const total = (o?: Record<string, number>) => Object.values(o ?? {}).reduce((x, y) => x + y, 0)
 
@@ -201,7 +202,7 @@ function ShowSwitch({ ws }: { ws: Workspace }) {
   return (
     <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-1.5 text-[11px]">
       <span className="text-muted">Showing:</span>
-      <span className="flex">{btn('a', 'A · Students first')}{btn('b', 'B · Professors first')}</span>
+      <span className="flex">{cmp.same ? btn('a', 'A = B') : <>{btn('a', 'A · Students first')}{btn('b', 'B · Professors first')}</>}</span>
       {cmp.shown && cmp.used !== cmp.shown && <button className="btn-primary h-7" disabled={act.isPending}
         onClick={() => act.mutate(() => api.POST('/api/solve/compare/use' as never, { body: { which: cmp.shown } } as never))}>Use {cmp.shown.toUpperCase()}</button>}
       <span className="text-muted">{cmp.used ? `${cmp.used.toUpperCase()} is the timetable in use.` : 'Both are drafts until you press Use.'} Grid, lists and exports follow this switch.</span>
@@ -217,13 +218,14 @@ function line(cmp: Compare) {
   const pct = (x: Summary) => (x.preferences_met_pct == null ? 'no professor preferences' : `${x.preferences_met_pct}% preferences`)
   const pa = 'preferences not used'
   const oa = total(a.overlaps)
+  if (cmp.same) return `A = B (no professor preferences approved): ${oa} conflicts`
   const bb = (cmp as unknown as { b?: { status?: string; clashes?: unknown[] } }).b
   if (bb?.status === 'PREFERENCES_CLASH') {
     const n = bb.clashes?.length ?? 0
     return `A: ${oa} conflicts, ${pa} · B: the professor preferences cannot all hold (${n} ${n === 1 ? 'clash' : 'clashes'}): switch to B to see which`
   }
   const ob = total(b.overlaps)
-  const head = `A: ${oa} conflicts, ${pa} · B: ${ob} conflicts, ${pct(b)}`
+  const head = `A: ${oa} conflicts, ${pa}${cmp.a?.a_is_b ? ' (B\'s timetable: A\'s own search ended with more)' : ''} · B: ${ob} conflicts, ${pct(b)}`
   // A cost only exists when B holds a professor preference that A broke; otherwise B is A's problem again.
   if (!b.preferences || !(a.preferences_unmet ?? []).length) return `${head} — same problem as A: no extra professor preferences approved`
   const cost = ob - oa
