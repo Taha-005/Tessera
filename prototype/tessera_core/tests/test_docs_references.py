@@ -1,4 +1,4 @@
-"""The evidence documents cite tests by name (docs/failure-matrix.md, docs/threat-model.md). This keeps them
+"""The evidence documents cite tests by name (docs/failure-matrix.md, docs/threat-model.md, docs/agent-design.md). This keeps them
 honest: every cited test must exist, so renaming or deleting one fails CI and names the document and the test."""
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 HERE = Path(__file__).resolve().parent                      # the tests folder
-DOCS = ("failure-matrix.md", "threat-model.md")
+DOCS = ("failure-matrix.md", "threat-model.md", "agent-design.md")
 CITE = re.compile(r"`(?:(test_\w+\.py))?::(test_\w+)`")    # `test_x.py::test_y` or `::test_y` (same file as before)
 
 

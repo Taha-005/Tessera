@@ -12,6 +12,9 @@ A deterministic solver (CP-SAT) places every meeting and an independent validato
 an LLM agent turns notes into typed constraints, explains conflicts and proposes relaxations;
 humans approve every constraint, relaxation and publication. The LLM never places a meeting.
 
+Who decides what (AI, deterministic code, people), why rules alone are not enough, and why the boundary sits
+where it does: [`docs/agent-design.md`](docs/agent-design.md).
+
 ## Repository layout
 
 | Path | Contents |
