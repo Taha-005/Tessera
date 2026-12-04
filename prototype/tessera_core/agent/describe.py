@@ -56,6 +56,8 @@ def describe(c: dict) -> str:
     if t == "spread":
         return (f"Spread {p['course_id']} {p['part']} sections evenly over their allowed days and start times "
                 f"(preference, weight {c.get('weight')})")
+    if t == "count":
+        return count_text(c)
     if t == "max_parallel":
         soft = "" if c.get("hard", True) else f" (preference, weight {c.get('weight')})"
         if p["max"] == "auto":
@@ -80,3 +82,24 @@ def describe(c: dict) -> str:
     if t == "unsupported":
         return f"NOT SUPPORTED, needs a person: {c.get('source')}"
     return f"{t}: {p}"
+
+
+def count_text(c: dict) -> str:
+    """count, in plain English, with the numbers filled in when the rule was evaluated (c["count"])."""
+    p, r = c["params"], c.get("count")
+    lo, hi = (r["min"], r["max"]) if r else (p.get("min"), p.get("max"))
+    where = {"slot": "time slot", "day": "day", "start": "start time"}[p["per"]]
+    if p.get("days") and p["per"] == "day":
+        where += " (" + p["days"] + ")"
+    if lo is not None and hi is not None:
+        n = f"{lo}" if lo == hi else f"{lo} to {hi}"
+    else:
+        n = f"at least {lo}" if lo is not None else f"at most {hi}"
+    out = f"{n} sections of {p['course_id']} {p['part']} per {where}"
+    if r:
+        e = r["env"]
+        out += f" ({e['sections']} sections, {e['slots']} slots"
+        out += f": {p['min']} .. {p['max']})" if any(isinstance(p.get(k), str) for k in ("min", "max")) else ")"
+    if not c.get("hard", True):
+        out += f" (preference, weight {c.get('weight')})"
+    return out
