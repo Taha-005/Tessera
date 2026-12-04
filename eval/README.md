@@ -62,7 +62,13 @@ A timetable is **accepted** when all of these hold:
 4. no undergraduate lecture ends after 17:00, and EECE 210 lectures end by 12:00.
 
 It goes to **review** (usable, but a person checks the trade-off) when it is accepted but meets fewer
-preferences than the department's timetable, or leaves more students in a clash.
+preferences than the department's timetable, or leaves more students in a clash. Preferences are compared as a
+share, because the full task can have a different number of them.
+
+**Why this threshold:** the department's own timetable for the same term is the result its staff already accept
+and publish, so it is the bar a person would use. A run at least as good on both counts can be accepted as it is;
+a run worse on either is not wrong, but trades something the department valued, and a person should decide.
+Every run's verdict and its reason are in the **Verdict** column of `reports/evaluation-results.md`.
 
 **Why these:** a clash in a cohort's required courses means students cannot register for a course they need
 that term, which can delay graduation; a double-booked lecturer or room is found only after publication and
