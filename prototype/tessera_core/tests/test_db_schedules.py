@@ -40,9 +40,10 @@ def workspace(solved: bool = True) -> dict:
     ws["planning"] = {"core_plan": {"CCE E1": ["901", "902"]}}
     if solved:
         rules = [core_rule(r) for r in ws["rules"] if r["status"] == "approved"]
-        res = solve(term_raw(ws), rules, time_limit=10)
+        res = solve(term_raw(ws), rules, time_limit=10, mode="students")   # A: the shape core/solve.py returns
         assert res["status"] in ("SOLVED", "SOLVED_TIME_LIMIT"), res
-        res.update(rules_used=[r["id"] for r in rules], solve_mode="students")
+        res.pop("_start", None)                                              # as api/routes does
+        res.update(rules_used=[r["id"] for r in rules])
         ws["result"] = res
     return ws
 
@@ -67,6 +68,29 @@ def test_save_from_solver_result(db):
     r902 = next(r for r in rows if r["base_course"] == "EECE 902")
     assert r902["days"] == "TR" and r902["instructor_name"] == "Sampleton, Carla" and r902["instructor"] is not None
     assert r902["course"] == "EECE 902" and r902["part"] == "lecture" and r902["section"] == "1"
+
+
+def test_mode_and_the_result_on_screen(db):
+    """The version saved is the result the app shows (A/B switch), with A/B named as the Solve tab does."""
+    add_term()
+    ws = workspace()
+    rules = [core_rule(r) for r in ws["rules"] if r["status"] == "approved"]
+    b = solve(term_raw(ws), rules, time_limit=10, mode="students")
+    b.pop("_start", None)
+    b.update(rules_used=["C1"], solve_mode="professors_first", mode="preferences_first")  # as routes._solve_b
+    one = solve(term_raw(ws), rules, time_limit=10)                                       # default: students_profs
+    assert one["solve_mode"] == "students_profs"
+    ws["compare"] = {"time_limit": 45, "seed": 1, "a": ws["result"], "b": b, "shown": "b", "used": None}
+    with transaction() as s:
+        vb = schedules.save_from_result(s, "202710", ws)
+        assert (vb.mode, vb.time_limit, vb.inputs["solve_mode"]) == ("B", 45, "professors_first")
+        ws["compare"]["shown"] = "a"
+        assert schedules.save_from_result(s, "202710", ws).mode == "A"
+        ws["compare"]["shown"] = None                                          # "before": the timetable in use
+        ws["result"] = {**one, "rules_used": ["C1"]}
+        v = schedules.save_from_result(s, "202710", ws)
+        assert (v.mode, v.time_limit) == (None, ws["settings"]["time_limit"])
+        assert v.check["passed"] is True and len(schedules.version_rows(s, v.id)) == 3
 
 
 def test_nothing_solved_refused(db):
@@ -197,7 +221,8 @@ def test_endpoints_and_export_saves_first(client):
                                                            "Instructor"]
     assert sorted(sh.cell(i, 4).value for i in range(5, 8)) == ["EECE 901", "EECE 901", "EECE 902"]
     listed = client.get("/api/db/terms/202710/versions").json()
-    assert [(v["id"], v["number"], v["status"]) for v in listed] == [(vid, 1, "draft")]
+    assert [(v["id"], v["number"], v["status"], v["mode"], v["check_passed"]) for v in listed] == \
+        [(vid, 1, "draft", "A", True)]
     again = client.post("/api/db/terms/202710/export", json={"version_id": vid})
     assert again.status_code == 200 and len(client.get("/api/db/terms/202710/versions").json()) == 1
     v2 = client.post("/api/db/terms/202710/versions", json={"note": "second"}).json()

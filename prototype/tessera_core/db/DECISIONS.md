@@ -88,8 +88,9 @@ One line each: the choice, then why. Newest stage last.
 ## Stage 8: saved schedules
 - `schedule_row` gets two extra columns, `base_course` and `part` (lecture/recitation/lab): `course` keeps the shown code (EECE 210r, EECE 230 lab), and compare needs to know which section and part a row is without guessing from text (Tessera writes a lecture course's lab part as `EECE 230L`, which would collide with lab course 230L).
 - Rows from a solver result are made by `core/export_xlsx.offering_rows` (one row per section and meeting, the department's order), so saved rows match the existing Excel export.
-- `inputs` = the workspace's offering (`term_raw`), the approved rules that were solved (`rules_used`), relaxed preferences and the core plan; the workspace is only read.
-- `mode`: `students`/`students_first` -> A, `professors_first` -> B, anything else (e.g. `weights`, old results) -> null.
+- `inputs` = the offering and rules rebuilt as the app builds them for a solve (`api/routes._inputs`: department defaults that apply, full-timer targets), kept to the result's `rules_used`, plus relaxed preferences, the core plan, the solve mode, passes and goals; if the offering has errors now, the approved rules as stored. The workspace is only read.
+- `mode`: `students` -> A, `professors_first` -> B, as `core/export_xlsx.MODE_NAMES` and the Solve tab name them; `students_profs` (one-pass), `weights` and `preferences_first` -> null.
+- The version saved (and exported) is the result on screen: the A or B draft picked with the switch, else the timetable in use, the same one the app's own Excel export uses; `time_limit` comes from the comparison when the result is one of its drafts.
 - `solver_commit` = `TESSERA_COMMIT` if set, else `git rev-parse HEAD`, else null.
 - Triggers also refuse inserting a version directly as approved, adding rows to an approved version, moving rows into one, and pointing `term.approved_version_id` at a draft or another term's version.
 - Approving sets the term's status to `approved` only when it was `planning` (a `history` term stays history).
@@ -109,7 +110,12 @@ One line each: the choice, then why. Newest stage last.
 - The callback is wrapped so a failing recorder never changes the LLM call's outcome; with `on_call=None` (the default) behaviour is unchanged.
 - The app is not wired to the recorder yet (that touches `api/` files owned by the teammate); `db.llm_log.recorder(term_id)` is ready for `OpenRouterLLM(on_call=...)`.
 
+## After rebasing onto main (with PR #16)
+- `api/main.py` keeps both the assistant router and the db router.
+- Stage 8 re-checked against the new `core/solve.py` result (`solve_mode`, `passes`, `goals`, `_start`, `e_classroom`/`fixed` on rows) and `core/export_xlsx.py`: mode names and the A/B switch updated; the version list read the checker's result as `ok`, but the checker returns `passed` (fixed: `check_passed`).
+- PR opened and branch pushed on the user's explicit request after the rebase.
+
 ## Finish
-- The pull request was NOT opened and nothing was pushed: the hard rules say "do not push anything and do not open a pull request", while the finish section says to open one. The stricter rule wins for an outward-facing step; the PR text is ready (see the final report).
+- First pass: nothing pushed, no PR (the hard rules said not to); both were done later when asked explicitly.
 - Commit author for this branch: "Claude <noreply@anthropic.com>" (local git config only), so no personal address goes into the history.
 - One example name in a docstring (`'Rizzo A.'`, already used in `agent/names.py`) was replaced by an invented one in new code.

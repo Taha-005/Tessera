@@ -30,7 +30,9 @@ from db.models import (Course, DeptCorePlan, LabCourse, LectureCourse, Meeting, 
 from db.reference import get_term, match_person, now_iso
 from db.readers.dept_schedule import parse_time
 
-MODES = {"students": "A", "students_first": "A", "A": "A", "professors_first": "B", "B": "B"}
+# The solver's mode names -> the department's A/B (as core/export_xlsx.MODE_NAMES and the Solve tab name them).
+# "students_profs" (one-pass compromise), "weights" and "preferences_first" are neither A nor B.
+MODES = {"students": "A", "professors_first": "B"}
 PARTS = {0: "lecture", 1: "recitation", 2: "lab"}
 ROW_FIELDS = ("crn", "level", "course", "base_course", "part", "title", "credits", "section", "major", "restriction",
               "days", "start", "end", "room", "min_cap", "max_cap", "instructor", "instructor_name")
@@ -103,23 +105,47 @@ def _int(v) -> int | None:
     return int(v) if isinstance(v, str) and v.strip().isdigit() else None
 
 
+def shown_result(ws: dict) -> dict | None:
+    """The result the app shows and exports: the A or B draft picked with the switch, else the one in use
+    (same rule as api/routes.shown_result)."""
+    cmp_ = ws.get("compare") or {}
+    return cmp_.get(cmp_.get("shown")) if cmp_.get("shown") else ws.get("result")
+
+
+def solved_inputs(ws: dict, res: dict) -> dict:
+    """The offering and rules that were solved: rebuilt the way the app builds them for a solve
+    (api/routes._inputs: defaults that apply, full-timer targets), kept to the rules the result used."""
+    used = res.get("rules_used")
+    try:
+        from api.routes import _inputs
+
+        term, rules, _skipped, _estimated = _inputs(ws)
+    except Exception:  # noqa: BLE001 - e.g. the offering has errors now: fall back to the approved rules as stored
+        from api.workspace import core_rule, term_raw
+
+        term, rules = term_raw(ws), [core_rule(r) for r in ws.get("rules", []) if r.get("status") == "approved"]
+    if used is not None:
+        rules = [r for r in rules if r["id"] in set(used)]
+    return {"term": term, "rules": rules, "relaxed": ws.get("relaxed", []),
+            "core_plan": (ws.get("planning") or {}).get("core_plan"), "status": res.get("status"),
+            "solve_mode": res.get("solve_mode") or res.get("mode"), "passes": res.get("passes"),
+            "goals": res.get("goals"), "solved_at": res.get("solved_at")}
+
+
 def save_from_result(s: Session, term_id: str, ws: dict, result: dict | None = None, created_by: int | None = None,
                      note: str | None = None) -> ScheduleVersion:
-    """Save the workspace's solver result (or the one given) as a Tessera draft, with the inputs it solved."""
-    res = result if result is not None else ws.get("result")
+    """Save a solver result as a Tessera draft, with the inputs it solved. Default: the result on screen
+    (the A/B switch), the same one the app's Excel export uses."""
+    res = result if result is not None else shown_result(ws)
     if not res or not res.get("timetable"):
         raise Refused("there is no solved timetable to save: solve first")
-    from api.workspace import core_rule, term_raw  # the workspace shapes are read, never changed
-
-    used = set(res.get("rules_used") or [])
-    rules = [core_rule(r) for r in ws.get("rules", []) if r.get("status") == "approved"
-             and (not used or r["id"] in used)]
-    inputs = {"term": term_raw(ws), "rules": rules, "relaxed": ws.get("relaxed", []),
-              "core_plan": (ws.get("planning") or {}).get("core_plan"), "status": res.get("status"),
-              "solved_at": res.get("solved_at")}
+    cmp_ = ws.get("compare") or {}
+    from_compare = result is None and cmp_.get("shown") in ("a", "b")
+    limit = cmp_.get("time_limit") if from_compare else None
     return save_version(s, term_id, rows_from_result(s, ws, res), "tessera",
-                        mode=MODES.get(res.get("solve_mode") or res.get("mode") or ""), inputs=inputs,
-                        seed=(res.get("stats") or {}).get("seed"), time_limit=(ws.get("settings") or {}).get("time_limit"),
+                        mode=MODES.get(res.get("solve_mode") or res.get("mode") or ""), inputs=solved_inputs(ws, res),
+                        seed=(res.get("stats") or {}).get("seed"),
+                        time_limit=limit if limit is not None else (ws.get("settings") or {}).get("time_limit"),
                         check=res.get("check"), created_by=created_by, note=note, commit=solver_commit())
 
 
@@ -196,7 +222,7 @@ def list_versions(s: Session, term_id: str) -> list[dict]:
         out.append({k: getattr(v, k) for k in ("id", "term_id", "number", "origin", "mode", "status", "created_at",
                                                "approved_at", "note", "solver_commit", "seed", "time_limit")}
                    | {"rows": n, "is_term_approved": v.id == approved,
-                      "check": (v.check or {}).get("ok") if isinstance(v.check, dict) else None})
+                      "check_passed": v.check.get("passed") if isinstance(v.check, dict) else None})
     return out
 
 
