@@ -53,6 +53,9 @@ It needs no secrets and has two jobs, both on `prototype/tessera_core/` (the nam
 
 To reproduce a failure locally, run the same commands from the table above.
 
+What the tests protect, the user's route tested end to end, and examples of a test catching a broken contract:
+[`docs/testing.md`](docs/testing.md).
+
 ## Data policy
 
 - Raw department files live only in the team's shared drive. They are never committed, because git history is permanent.

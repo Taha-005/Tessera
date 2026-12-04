@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 HERE = Path(__file__).resolve().parent                      # the tests folder
-DOCS = ("failure-matrix.md", "threat-model.md", "agent-design.md", "error-analysis.md")
+DOCS = ("failure-matrix.md", "threat-model.md", "agent-design.md", "error-analysis.md", "testing.md")
 CITE = re.compile(r"`(?:(test_\w+\.py))?::(test_\w+)`")    # `test_x.py::test_y` or `::test_y` (same file as before)
 
 
