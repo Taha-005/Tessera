@@ -20,7 +20,7 @@ import json
 import re
 import unicodedata
 
-from agent.llm import LLMError
+from agent.llm import LLMError, NotJSON
 
 TITLES = {"dr", "doctor", "prof", "professor", "mr", "mrs", "ms", "miss"}
 # Scheduling words that are never taken for an unknown person after a title ("dr (unknown person)").
@@ -33,7 +33,11 @@ COMMON = {"after", "before", "lecture", "lectures", "labs", "lab", "mornings", "
           "unknown", "person", "read", "reads", "card", "cards", "change", "changes", "edit", "edits", "field",
           "fields", "name", "names", "rename", "this", "that", "json", "draft", "solve", "apply", "rule", "reply",
           "propose", "proposed", "tool", "tools", "teacher", "teaching", "pool", "caps", "seats", "parts", "part",
-          "cohort", "cohorts", "plan", "grid", "term", "semester", "permanent", "overlap", "overlaps", "day"}  # "dr (unknown person)" is what a skipped name becomes
+          "cohort", "cohorts", "plan", "grid", "term", "semester", "permanent", "overlap", "overlaps", "day",
+          # spreadsheet headers and memo words seen in department files
+          "same", "total", "other", "offered", "major", "minor", "level", "year", "years", "room", "rooms", "title",
+          "time", "times", "hours", "credit", "credits", "core", "fall", "spring", "summer", "projection", "note",
+          "notes", "dept", "department", "faculty", "staff", "memo", "minutes", "meeting", "date", "subject"}  # "dr (unknown person)" is what a skipped name becomes
 WORD = re.compile(r"[^\W\d_]+(?:['\-.][^\W\d_]+)*\.?")
 CODE = re.compile(r"\bP\d{2,3}\b")
 
@@ -161,7 +165,105 @@ class PrivateLLM:
             if leak:
                 raise LLMError(f"not sent: {len(leak)} professor name(s) could not be hidden")
         self.sent += [m["content"] for m in masked]
-        return self.names.unmask(self.inner.chat_json(masked, step=step))
+        try:
+            out = self.inner.chat_json(masked, step=step)
+        except NotJSON as e:  # a plain-text answer still holds codes: give the caller real names
+            raise NotJSON(self.names.unmask(e.text)) from None
+        return self.names.unmask(out)
+
+
+# ---------------------------------------------------------------- names in chat messages and documents
+
+# A cell of a table (doc_reader joins cells with " | ") that is a person written "Last, First":
+# "Doe, Jane", "Van Der Berg, Anna", "Roe, Sam J." (invented examples)
+_NAME_WORD = r"[^\W\d_][^\W\d_'’\-.]*(?:['’\-][^\W\d_]+)*\.?"
+_CELL_NAME = re.compile(rf"^({_NAME_WORD}(?: {_NAME_WORD}){{0,3}}), ({_NAME_WORD}(?: {_NAME_WORD}){{0,3}})$")
+UNKNOWN = "(unknown person)"
+
+
+_SPLIT = re.compile(r"\s*(?:[:&/;()]|\band\b)\s*")
+_CODE_PREFIX = re.compile(r"^[A-Z]{1,3}\d{4,6}$")  # "AZ12345: Last, First" in department sheets
+_PLAIN_NAME = re.compile(rf"^{_NAME_WORD}(?: {_NAME_WORD}){{1,3}}$")
+
+
+def _person_cells(text: str):
+    """(start, end, name) for every person written in a table cell: "Last, First", alone or next to other
+    things in the cell ("AZ12345: Last, First", "Last, First & Other, Name"); after a code prefix even without
+    a comma ("MO12345: First Last")."""
+    pos = 0
+    for line in text.split("\n"):
+        at = pos
+        for cell in line.split(" | "):
+            parts, k = [], 0
+            for m in _SPLIT.finditer(cell):
+                parts.append((k, cell[k:m.start()]))
+                k = m.end()
+            parts.append((k, cell[k:]))
+            prev = ""
+            for off, seg in parts:
+                c = seg.strip()
+                st = at + off + (len(seg) - len(seg.lstrip()))
+                words = re.findall(r"[^\W\d_]+", c)
+                ok = words and words[0][0].isupper() and not any(fold(w) in COMMON | TITLES for w in words)
+                m = _CELL_NAME.match(c)
+                comma_name = bool(m and m.group(2)[0].isupper())
+                after_code = bool(_CODE_PREFIX.match(prev.strip()) and _PLAIN_NAME.match(c))
+                if ok and (comma_name or after_code):
+                    yield st, st + len(c), c
+                prev = seg
+            at += len(cell) + 3
+        pos += len(line) + 1
+
+
+def check_names(names: Pseudonyms, text: str) -> list[dict]:
+    """Names a person must settle before `text` may go to the LLM:
+    - which: a name that fits several professors ("Haddad" with two Haddads);
+    - unknown: a name after a title that fits nobody ("Dr Khoury"), or a table cell "Last, First" that is not
+      one professor of the list (staff, a TA, someone from another department).
+    Each: {text, kind, question, candidates}. Answers are applied with apply_names()."""
+    out, seen, inside = [], set(), []
+    for st, en, cell in _person_cells(text):
+        who = [w for _s, _e, w, _h in names._spans(cell)]
+        if len(who) >= 1 and all(len(w) == 1 for w in who) and len(set().union(*who)) == 1:
+            continue  # the whole cell is one professor of the list
+        inside.append((st, en))
+        if cell not in seen:
+            seen.add(cell)
+            last = fold(cell.split(",")[0]) if "," in cell else ""
+            cands = sorted(names.forms.get(last, set())) if last else []
+            out.append({"text": cell, "kind": "unknown" if not cands else "which", "candidates": cands,
+                        "question": f"Who is '{cell}'? " + (f"Same last name as {', '.join(cands)}." if cands
+                                                            else "Not in the professor list.")})
+    for s_, e_, who, _how in names._spans(text):
+        if len(who) == 1 or any(a <= s_ < b for a, b in inside):
+            continue
+        word = text[s_:e_]
+        if word.endswith(".") and len(word.rstrip(".")) > 1:  # "Dr Khoury." ends a sentence; "M." is an initial
+            word = word.rstrip(".")
+        if word in seen:
+            continue
+        seen.add(word)
+        if who:
+            out.append({"text": word, "kind": "which", "candidates": sorted(who),
+                        "question": f"Which professor is '{word}'? ({', '.join(sorted(who))})"})
+        else:
+            out.append({"text": word, "kind": "unknown", "candidates": [],
+                        "question": f"Who is '{word}'? No professor in the list matches."})
+    return out
+
+
+def apply_names(text: str, answers: dict[str, str | None]) -> str:
+    """Replace each settled name: a professor's on-screen name (hidden as a code later), or None -> '(unknown
+    person)'. Whole words only, any letter case ("haddad" = "Haddad"); longest names first so 'Roe, Sam' wins
+    over 'Roe'."""
+    for phrase in sorted(answers, key=len, reverse=True):
+        to = answers[phrase] or UNKNOWN
+
+        def swap(m, to=to, text=text):
+            # already the answer ("Haddad M." when "Haddad" = "Haddad M."): leave it, or it becomes "Haddad M. M."
+            return m.group() if text[m.start():m.start() + len(to)].casefold() == to.casefold() else to
+        text = re.sub(rf"(?<![^\W_]){re.escape(phrase)}(?![^\W_])", swap, text, flags=re.IGNORECASE)
+    return text
 
 
 def dumps(obj) -> str:  # small helper for tests

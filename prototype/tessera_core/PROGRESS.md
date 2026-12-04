@@ -92,6 +92,24 @@ Tests: `.venv\Scripts\python -m pytest -q tests` (215 pass, fake LLM; frontend `
   proposals with before/after, ticks and all-or-nothing Apply (dependencies found by dry runs); solve makes
   a draft only (Use / Discard on the Timetable tab). Chat + applied-change log saved per term; last 6 turns
   sent; names hidden. Real-LLM trial (`scripts/assistant_trial.py`, 10 requests): about $0.015 per request.
+- **Assistant: documents, every field, name check** (2026-12-04):
+  - **Documents:** "Attach file" or drop on the panel: PDF, Word, PowerPoint, Excel, CSV, text, .eml, HTML
+    (`core/doc_reader.py`, code only, 10 MB; first 40k characters; e-mails and 8+ digit numbers hidden).
+    Sent as untrusted data; the assistant proposes only where the document differs from the term, copies
+    values exactly, asks about sums like "100+20" and disagreements, never re-proposes earlier documents.
+  - **Every field:** new tools `edit_part` (parts, kind, length, lecturer/TA, sharing), `rename_course`,
+    `edit_sections`, `slot_grid`, `set_slot_kind`, `remove_slot_kind`, `set_term_name`, `set_planning_lists`,
+    `remove_professor`, `set_notes`, `set_relaxed`, `set_solve_mode`; `edit_course` also/e_classrooms;
+    `edit_card` notes/rank/employment/target load. Rule types listed in the prompt (test: none missing).
+  - **Name check before sending** (`agent/names.check_names`): a name fitting several professors, "Dr X" not
+    on the list, or a "Last, First" table cell not on the list is asked in the chat (pick / Hide / Don't send);
+    nothing reaches the LLM until settled; answers hold for the chat.
+  - **Fixes:** a failed dry run goes back to the LLM once (repair round); plain-text answers shown as the
+    reply; `set_sections` keeps fixed teachers (like the Courses tab); `set_core_plan` accepts any cohort of
+    the plan; removing absent other-department demand changes nothing; no-effect changes left out; titles and
+    case ignored for professors ("Dr k"); the chat shows a sent message at once.
+  - **Real-LLM check** on the 2nd-year example: 6 invented documents all correct; a department planning
+    workbook, 3 runs: 18/18 proposed changes correct, 30 names hidden each run, "100+20" asked every time.
 
 - **Department feedback** (2026-12-03):
   - **Take rates:** off (`TAKE_RATES = False`; the column is hidden, the code and tests are kept).

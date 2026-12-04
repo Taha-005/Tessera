@@ -1004,6 +1004,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assistant/attach": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Attach
+         * @description Read a document (PDF, Word, PowerPoint, Excel, CSV, text, e-mail, HTML) into text, kept with the chat
+         *     until it is sent with a message. Nothing goes to the language model here.
+         */
+        post: operations["attach_api_assistant_attach_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assistant/attach/{attachment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Unattach
+         * @description Remove a document that was attached but not sent yet.
+         */
+        delete: operations["unattach_api_assistant_attach__attachment_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/assistant/chat": {
         parameters: {
             query?: never;
@@ -1015,6 +1056,26 @@ export interface paths {
         put?: never;
         /** Chat */
         post: operations["chat_api_assistant_chat_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assistant/names": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer Names
+         * @description Settle the names the app asked about, then send the message (or cancel it).
+         */
+        post: operations["answer_names_api_assistant_names_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1819,6 +1880,30 @@ export interface components {
             /** Title */
             title?: string | null;
         };
+        /** AttachIn */
+        AttachIn: {
+            /** Filename */
+            filename: string;
+            /** Content Base64 */
+            content_base64: string;
+        };
+        /** Attachment */
+        Attachment: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Kind */
+            kind: string;
+            /** Pages */
+            pages?: number | null;
+            /** Chars */
+            chars: number;
+            /** Truncated */
+            truncated: boolean;
+            /** Warnings */
+            warnings: string[];
+        };
         /** Body_import_workspace_file_api_db_terms__term_id__import_file_post */
         Body_import_workspace_file_api_db_terms__term_id__import_file_post: {
             /** File */
@@ -1854,10 +1939,15 @@ export interface components {
         };
         /** ChatIn */
         ChatIn: {
-            /** Text */
+            /**
+             * Text
+             * @default
+             */
             text: string;
             /** Focus */
             focus?: string | null;
+            /** Attachments */
+            attachments?: string[];
         };
         /** Check */
         Check: {
@@ -2054,6 +2144,20 @@ export interface components {
         ImportRegistrarIn: {
             /** Csv */
             csv: string;
+        };
+        /** NamesIn */
+        NamesIn: {
+            /** Message Id */
+            message_id: string;
+            /** Answers */
+            answers?: {
+                [key: string]: string | null;
+            };
+            /**
+             * Cancel
+             * @default false
+             */
+            cancel: boolean;
         };
         /** NotesIn */
         NotesIn: {
@@ -4208,6 +4312,72 @@ export interface operations {
             };
         };
     };
+    attach_api_assistant_attach_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AttachIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Attachment"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unattach_api_assistant_attach__attachment_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                attachment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     chat_api_assistant_chat_post: {
         parameters: {
             query?: never;
@@ -4218,6 +4388,39 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ChatIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workspace"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    answer_names_api_assistant_names_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NamesIn"];
             };
         };
         responses: {
