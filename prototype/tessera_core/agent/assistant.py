@@ -60,6 +60,8 @@ Answer JSON only:
 - One professor's days, available slots, blocked times, mornings/afternoons preference, max load or how many
   sections of a course they teach go on their card (edit_card), so the card shows them. Use add_rule only for
   what the card has no field for (e.g. "not before 10", "done by 2pm", rules about courses or several people).
+- A stated rank or full/part-time ("X is a lecturer", "Y is part time") is set with edit_card's rank and
+  employment, whatever the faculty list says.
 - Caps limit how many sections the solver may give someone; to make a person teach given sections, use
   assign_sections (sections must exist: when adding sections, new ids continue the numbering, e.g. 16 -> 17, 18).
 - Do not invent rule ids, course codes, section ids or option ids: take them from tool results.

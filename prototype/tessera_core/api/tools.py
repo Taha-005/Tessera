@@ -176,12 +176,22 @@ def course(ws: dict, course_id: str) -> dict:
             "teaching_now": now}
 
 
+def _faculty_rank(ws: dict, name: str) -> str | None:
+    """The rank from the faculty list (what the card shows when no rank was set on the card)."""
+    from core.registrar import person_key
+    p = (ws.get("people") or {}).get(name) or {}
+    key = person_key(p.get("last", ""), p.get("first", ""))
+    return next((f.get("rank") for f in ws.get("faculty", []) if person_key(f["last"], f["first"]) == key), None)
+
+
 @tool("read", "One professor: card fields, courses they can teach, their rules, what they teach in the timetable and last year.",
       name="professor (as listed, e.g. Nassar)")
 def professor(ws: dict, name: str) -> dict:
     name = _prof(ws, name)
     cd = (ws.get("cards") or {}).get(name) or C.empty_card()
-    return {"name": name, "rank": cd.get("rank"), "employment": cd.get("employment"), "target_load": cd.get("target_load"),
+    return {"name": name, "rank": cd.get("rank") or _faculty_rank(ws, name) or None,
+            "rank_set_on_card": bool(cd.get("rank")),
+            "employment": cd.get("employment"), "target_load": cd.get("target_load"),
             "card_fields": cd.get("fields"), "card_notes": cd.get("notes"),
             "can_teach": [c["id"] for c in ws["courses"] if name in (c.get("pool") or [])],
             "last_year": {c["id"]: (c.get("last_year") or {}).get(name) for c in ws["courses"]
@@ -422,7 +432,8 @@ def remove_course(ws: dict, course_id: str) -> None:
       "can_teach = the FULL list of course codes they can teach. rank, employment (full/part-time) and "
       "target_load are their own arguments (not fields), and can be changed here.",
       name="professor", fields="?object field -> value (null clears)", can_teach="?list of course codes",
-      notes="?the card's notes text (replaces it)", rank="?e.g. Professor (\"\" = back to the faculty list)",
+      notes="?the card's notes text (replaces it)",
+      rank="?e.g. Lecturer, Professor: set it whenever the person states a rank (\"\" = use the faculty list's rank again)",
       employment="?Full-time | Part-time | \"\"", target_load="?number of sections (\"\" clears)")
 def edit_card(ws: dict, name: str, fields: dict | None = None, can_teach: list[str] | None = None,
               notes: str | None = None, rank: str | None = None, employment: str | None = None,

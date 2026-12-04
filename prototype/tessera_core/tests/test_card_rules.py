@@ -95,4 +95,5 @@ def test_rank_and_employment_inside_fields_still_work(client):
     assert res[0]["ok"], res[0]["error"]
     assert after["cards"]["a"]["rank"] == "Lecturer" and after["cards"]["a"]["employment"] == "Full-time"
     seen = T.call(after, "professor", {"name": "a"})  # the assistant now sees them when it reads the professor
-    assert seen["rank"] == "Lecturer" and seen["employment"] == "Full-time"
+    assert seen["rank"] == "Lecturer" and seen["rank_set_on_card"] and seen["employment"] == "Full-time"
+    assert "set it whenever the person states a rank" in T.TOOLS["edit_card"].params["rank"]
