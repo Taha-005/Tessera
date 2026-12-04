@@ -381,3 +381,10 @@ def cross_lists(s: Session, term_id: str) -> list[tuple[str, str]]:
 
 
 _ = COURSE_KINDS  # re-exported for callers that validate kinds
+
+
+def now_iso() -> str:
+    """Current time, ISO-8601 UTC (how every timestamp in the database is written)."""
+    from datetime import datetime, timezone
+
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")

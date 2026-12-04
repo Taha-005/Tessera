@@ -84,3 +84,16 @@ One line each: the choice, then why. Newest stage last.
 - Lab list labels match "Core Lab(s)", "CCE/CSE/ECE Restricted Lab(s)", "Elective Lab(s)"; the lists are the cells under each label until the first empty one.
 - Every filled cell not used by a block is reported as `not_placed` (with its A1 address).
 - The core-plan check runs per season block in the workbook, against the catalogue for the same academic year and that season.
+
+## Stage 8: saved schedules
+- `schedule_row` gets two extra columns, `base_course` and `part` (lecture/recitation/lab): `course` keeps the shown code (EECE 210r, EECE 230 lab), and compare needs to know which section and part a row is without guessing from text (Tessera writes a lecture course's lab part as `EECE 230L`, which would collide with lab course 230L).
+- Rows from a solver result are made by `core/export_xlsx.offering_rows` (one row per section and meeting, the department's order), so saved rows match the existing Excel export.
+- `inputs` = the workspace's offering (`term_raw`), the approved rules that were solved (`rules_used`), relaxed preferences and the core plan; the workspace is only read.
+- `mode`: `students`/`students_first` -> A, `professors_first` -> B, anything else (e.g. `weights`, old results) -> null.
+- `solver_commit` = `TESSERA_COMMIT` if set, else `git rev-parse HEAD`, else null.
+- Triggers also refuse inserting a version directly as approved, adding rows to an approved version, moving rows into one, and pointing `term.approved_version_id` at a draft or another term's version.
+- Approving sets the term's status to `approved` only when it was `planning` (a `history` term stays history).
+- Department version rows: lecture/lab-course meetings carry the instructor (FK only when exactly one linked teacher); recitation and lab-session rows carry none; room = building + room.
+- compare: cohorts come from the term's department core plan for the version's season, else from the version's solved inputs. A cohort's "clashing section pairs" counts pairs of sections of two different courses that overlap; "clash-free combination" searches one section per course with no overlap (courses with no timed rows are listed as not scheduled). Instructor load = lecture rows + lab-course rows per name. Rows are matched by course, section, part and order to find moves and teacher changes.
+- Export: the Fall 202710 column order (`core/export_xlsx.LAYOUTS["fall"]`) for every term; times written like the registrar (` 8:00-8:50 `), days with commas; file name `<term name> v<number>.xlsx`. The export is returned, not stored as a document.
+- `POST /api/db/terms/{term}/export` without `version_id` saves the workspace's result as a draft first; with one, it must belong to that term.

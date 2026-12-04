@@ -8,12 +8,15 @@ from __future__ import annotations
 from collections.abc import Iterator
 from contextlib import contextmanager
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+import copy
+from urllib.parse import quote
+
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, Response
 from sqlalchemy.exc import IntegrityError
 
 from db import documents as docs
-from db import catalogue, history, imports, planning
+from db import catalogue, history, imports, planning, schedules
 from db import reference as ref
 from db.engine import ensure_ready, transaction
 from db.errors import NotFound, Refused
@@ -168,3 +171,81 @@ def core_plan_check(term_id: str):
     """The department's core plan vs the catalogue: courses on only one side, per season/cohort/program."""
     with tx() as s:
         return planning.core_plan_check(s, term_id)
+
+
+# ------------------------------------------------------------------ saved schedules
+
+
+def _workspace(req: Request) -> dict:
+    """A copy of the live working copy (read only: the database never changes it)."""
+    store = req.app.state.store
+    with store.lock:
+        return copy.deepcopy(store.ws)
+
+
+@router.post("/terms/{term_id}/versions")
+def save_version(term_id: str, req: Request, body: dict | None = None):
+    """Save the workspace's last solver result as a Tessera draft version of this term."""
+    ws = _workspace(req)
+    with tx() as s:
+        v = schedules.save_from_result(s, term_id, ws, note=(body or {}).get("note"))
+        return {"id": v.id, "number": v.number, "status": v.status}
+
+
+@router.post("/terms/{term_id}/versions/department")
+def department_version(term_id: str, body: dict | None = None):
+    """Build a `department` draft version from the term's history."""
+    with tx() as s:
+        v = schedules.build_department_version(s, term_id, note=(body or {}).get("note"))
+        return {"id": v.id, "number": v.number, "status": v.status}
+
+
+@router.get("/terms/{term_id}/versions")
+def list_versions(term_id: str):
+    with tx() as s:
+        return schedules.list_versions(s, term_id)
+
+
+@router.get("/versions/compare")
+def compare_versions(a: int, b: int):
+    with tx() as s:
+        return schedules.compare(s, a, b)
+
+
+@router.get("/versions/{version_id}")
+def version_rows(version_id: int):
+    with tx() as s:
+        return schedules.version_rows(s, version_id)
+
+
+@router.post("/versions/{version_id}/approve")
+def approve_version(version_id: int):
+    with tx() as s:
+        v = schedules.approve(s, version_id)
+        return {"id": v.id, "number": v.number, "status": v.status, "approved_at": v.approved_at}
+
+
+@router.delete("/versions/{version_id}")
+def delete_version(version_id: int):
+    with tx() as s:
+        schedules.delete_draft(s, version_id)
+        return {"deleted": version_id}
+
+
+@router.post("/terms/{term_id}/export")
+def export_version(term_id: str, req: Request, body: dict | None = None):
+    """Excel in the department layout. Export saves first: without a version id, the workspace's last result
+    is saved as a draft, then exported."""
+    version_id = (body or {}).get("version_id")
+    with tx() as s:
+        if version_id is None:
+            version_id = schedules.save_from_result(s, term_id, _workspace(req), note="saved by export").id
+        elif s.get(schedules.ScheduleVersion, int(version_id)) is None or \
+                s.get(schedules.ScheduleVersion, int(version_id)).term_id != term_id:
+            raise NotFound(f"term {term_id} has no version {version_id}")
+    with tx() as s:
+        data = schedules.export_xlsx(s, int(version_id))
+        name = schedules.export_filename(s, int(version_id))
+    return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}",
+                             "X-Version-Id": str(version_id)})

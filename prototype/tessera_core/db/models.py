@@ -6,8 +6,8 @@ Allowed values are CHECK constraints, required fields are NOT NULL, foreign keys
 
 from __future__ import annotations
 
-from sqlalchemy import (Boolean, CheckConstraint, ForeignKey, ForeignKeyConstraint, Integer, MetaData, String,
-                        Text, UniqueConstraint, text)
+from sqlalchemy import (JSON, Boolean, CheckConstraint, Float, ForeignKey, ForeignKeyConstraint, Integer, MetaData,
+                        String, Text, UniqueConstraint, text)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 NAMING = {"ix": "ix_%(column_0_label)s", "uq": "uq_%(table_name)s_%(column_0_N_name)s",
@@ -42,7 +42,8 @@ class Term(Base):
     season: Mapped[str] = mapped_column(Text, nullable=False)
     academic_year: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(Text, nullable=False, server_default="planning")
-    approved_version_id: Mapped[int | None] = mapped_column(Integer)  # FK to schedule_version (stage 8)
+    approved_version_id: Mapped[int | None] = mapped_column(
+        ForeignKey("schedule_version.id", use_alter=True, name="fk_term_approved_version_id_schedule_version"))
     __table_args__ = (
         CheckConstraint(_in("season", SEASONS), name="season"),
         CheckConstraint(_in("status", TERM_STATUS), name="status"),
@@ -388,3 +389,104 @@ class LabCategory(Base):
         CheckConstraint(_in("category", LAB_CATEGORIES), name="category"),
         CheckConstraint(CODE_TEXT, name="course_code"),
     )
+
+
+# ------------------------------------------------------------------ stage 8: saved schedules
+
+ORIGINS = ("tessera", "department")
+VERSION_STATUS = ("draft", "approved")
+
+
+class ScheduleVersion(Base):
+    """A saved timetable of a term (numbered per term). Approved versions and their rows can never change."""
+
+    __tablename__ = "schedule_version"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    term_id: Mapped[str] = mapped_column(ForeignKey("term.id"), nullable=False)
+    number: Mapped[int] = mapped_column(Integer, nullable=False)
+    origin: Mapped[str] = mapped_column(Text, nullable=False)
+    mode: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text, nullable=False, server_default="draft")
+    inputs: Mapped[dict | None] = mapped_column(JSON)
+    solver_commit: Mapped[str | None] = mapped_column(Text)
+    seed: Mapped[int | None] = mapped_column(Integer)
+    time_limit: Mapped[float | None] = mapped_column(Float)
+    check: Mapped[dict | None] = mapped_column(JSON)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("user.id"))
+    created_at: Mapped[str] = mapped_column(Text, nullable=False)
+    approved_by: Mapped[int | None] = mapped_column(ForeignKey("user.id"))
+    approved_at: Mapped[str | None] = mapped_column(Text)
+    note: Mapped[str | None] = mapped_column(Text)
+    __table_args__ = (
+        UniqueConstraint("term_id", "number", name="uq_schedule_version_term_number"),
+        CheckConstraint("number >= 1", name="number"),
+        CheckConstraint(_in("origin", ORIGINS), name="origin"),
+        CheckConstraint("mode IS NULL OR mode IN ('A', 'B')", name="mode"),
+        CheckConstraint(_in("status", VERSION_STATUS), name="status"),
+        CheckConstraint("(status = 'approved') = (approved_at IS NOT NULL)", name="approved_at"),
+    )
+
+
+class ScheduleRow(Base):
+    """One meeting of a saved version, in the department's Excel layout (plus base_course and part)."""
+
+    __tablename__ = "schedule_row"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    version_id: Mapped[int] = mapped_column(ForeignKey("schedule_version.id", ondelete="CASCADE"), nullable=False)
+    crn: Mapped[str | None] = mapped_column(Text)          # empty for Tessera
+    level: Mapped[str | None] = mapped_column(Text)
+    course: Mapped[str] = mapped_column(Text, nullable=False)   # as shown: EECE 210, EECE 210r, EECE 230 lab
+    base_course: Mapped[str] = mapped_column(Text, nullable=False)  # the course it belongs to: EECE 210
+    part: Mapped[str] = mapped_column(Text, nullable=False)     # lecture / recitation / lab
+    title: Mapped[str | None] = mapped_column(Text)
+    credits: Mapped[int | None] = mapped_column(Integer)
+    section: Mapped[str | None] = mapped_column(Text)
+    major: Mapped[str | None] = mapped_column(Text)
+    restriction: Mapped[str | None] = mapped_column(Text)
+    days: Mapped[str | None] = mapped_column(Text)
+    start: Mapped[str | None] = mapped_column(Text)
+    end: Mapped[str | None] = mapped_column(Text)
+    room: Mapped[str | None] = mapped_column(Text)         # empty for Tessera
+    min_cap: Mapped[int | None] = mapped_column(Integer)
+    max_cap: Mapped[int | None] = mapped_column(Integer)
+    instructor: Mapped[int | None] = mapped_column(ForeignKey("person.id"))
+    instructor_name: Mapped[str | None] = mapped_column(Text)
+    __table_args__ = (
+        CheckConstraint(_in("part", MEETING_KINDS), name="part"),
+        CheckConstraint(f"days IS NULL OR {_in('days', DAY_SETS)}", name="days"),
+        CheckConstraint(f'(start IS NULL AND "end" IS NULL) OR (start {HHMM} AND "end" {HHMM} AND start < "end")',
+                        name="time"),
+        CheckConstraint("crn IS NULL OR crn GLOB '[0-9][0-9][0-9][0-9][0-9]'", name="crn"),
+    )
+
+
+# Approved versions are frozen in SQL (also used by the migration).
+SCHEDULE_TRIGGERS = [
+    """CREATE TRIGGER schedule_version_no_approved_insert BEFORE INSERT ON schedule_version
+       WHEN NEW.status = 'approved'
+       BEGIN SELECT RAISE(ABORT, 'save a schedule version as a draft, then approve it'); END""",
+    """CREATE TRIGGER schedule_version_frozen_update BEFORE UPDATE ON schedule_version
+       WHEN OLD.status = 'approved'
+       BEGIN SELECT RAISE(ABORT, 'an approved schedule version cannot be changed'); END""",
+    """CREATE TRIGGER schedule_version_frozen_delete BEFORE DELETE ON schedule_version
+       WHEN OLD.status = 'approved'
+       BEGIN SELECT RAISE(ABORT, 'an approved schedule version cannot be deleted'); END""",
+    """CREATE TRIGGER schedule_row_frozen_insert BEFORE INSERT ON schedule_row
+       WHEN (SELECT status FROM schedule_version WHERE id = NEW.version_id) = 'approved'
+       BEGIN SELECT RAISE(ABORT, 'rows cannot be added to an approved schedule version'); END""",
+    """CREATE TRIGGER schedule_row_frozen_update BEFORE UPDATE ON schedule_row
+       WHEN (SELECT status FROM schedule_version WHERE id = OLD.version_id) = 'approved'
+          OR (SELECT status FROM schedule_version WHERE id = NEW.version_id) = 'approved'
+       BEGIN SELECT RAISE(ABORT, 'rows of an approved schedule version cannot be changed'); END""",
+    """CREATE TRIGGER schedule_row_frozen_delete BEFORE DELETE ON schedule_row
+       WHEN (SELECT status FROM schedule_version WHERE id = OLD.version_id) = 'approved'
+       BEGIN SELECT RAISE(ABORT, 'rows of an approved schedule version cannot be deleted'); END""",
+    """CREATE TRIGGER term_approved_version_check BEFORE UPDATE OF approved_version_id ON term
+       WHEN NEW.approved_version_id IS NOT NULL AND NOT EXISTS (
+            SELECT 1 FROM schedule_version v WHERE v.id = NEW.approved_version_id AND v.term_id = NEW.id
+            AND v.status = 'approved')
+       BEGIN SELECT RAISE(ABORT, 'a term can only point at one of its own approved versions'); END""",
+]
+TRIGGER_NAMES = ["schedule_version_no_approved_insert", "schedule_version_frozen_update",
+                 "schedule_version_frozen_delete", "schedule_row_frozen_insert", "schedule_row_frozen_update",
+                 "schedule_row_frozen_delete", "term_approved_version_check"]
