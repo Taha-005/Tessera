@@ -47,3 +47,17 @@ def test_labs_unchanged_with_defaults_on():
     n = Counter(r["time"] for r in res["timetable"] if r["course"] == "EECE 321L")
     assert len(n) == 10 and sorted(n.values()) == [1] * 7 + [2] * 3
     assert max(Counter(r["time"] for r in res["timetable"] if r["course"] == "EECE 410L").values()) == 1
+
+
+def test_course_less_rule_on_two_courses_works_in_both_modes():
+    # Found on the real term: the "max 3 lecture sections per slot" default (no course_id) was copied once per course
+    # with the same id, and mode B (professors first) re-checked the copies -> "constraint D7: duplicate id" x N.
+    from core.solve import solve_preferences_first
+    from core.translate import resolve_auto
+    raw = term([course("A", 4), course("B", 4, 10)], [f"P{i}" for i in (1, 2, 3, 4, 11, 12, 13, 14)])
+    copies = [c for c in resolve_auto(raw, RULES) if c["type"] == "count"]
+    assert len(copies) == 2 and len({c["id"] for c in copies}) == 2 and {c["rule_id"] for c in copies} == {RULES[0]["id"]}
+    a = solve(raw, RULES, time_limit=10)
+    b = solve_preferences_first(raw, RULES, [], time_limit=10, professors_only=True)  # as the app runs B
+    assert a["status"].startswith("SOLVED"), a.get("errors")
+    assert b["status"].startswith("SOLVED"), b.get("errors")

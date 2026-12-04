@@ -319,7 +319,10 @@ def resolve_auto(raw: dict, constraints: list[dict]) -> list[dict]:
             from core.term import load_term
             term = term or load_term(with_rule_settings(raw, constraints))
             for course in sorted({m.course for m in term.meetings if m.name == c["params"]["part"]}):
-                out.append(resolve_count(raw, constraints, {**c, "params": {**c["params"], "course_id": course}}, term))
+                # each copy gets its own id ("D7 EECE 311") so ids stay unique; "rule_id" keeps the rule it came from
+                one = {**c, "id": f'{c["id"]} {course}', "rule_id": c.get("rule_id", c["id"]),
+                       "params": {**c["params"], "course_id": course}}
+                out.append(resolve_count(raw, constraints, one, term))
             continue
         if c["type"] == "count":
             c = resolve_count(raw, constraints, c)

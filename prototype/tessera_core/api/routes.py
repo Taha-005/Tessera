@@ -786,9 +786,11 @@ def explain_result(req: Request):
                 options.append({"id": oid, "kind": kind, "label": label,
                                 "then_everything_else_fits": o.get("then_everything_else_fits"),
                                 "recommended": oid == g.get("recommended_relax")})
+            base = lambda cid: cid if cid in by_id else cid.split(" ", 1)[0]  # "D7 EECE 311" -> rule D7
+            seen_refs = list(dict.fromkeys(base(cid) for cid in g["constraint_ids"]))
             refs = [{"id": cid, "text": describe(core_rule(by_id[cid])), "source": by_id[cid].get("source"),
                      "hard": by_id[cid].get("hard", True), "weight": by_id[cid].get("weight")}
-                    for cid in g["constraint_ids"] if cid in by_id]
+                    for cid in seen_refs if cid in by_id]
             shaped.append({"kind": "hard" if hard else "preferences", "explanation": g.get("explanation", ""),
                            "alternative_change": g.get("alternative_change", ""), "facts": g["facts"],
                            "rules": refs, "options": options, "note": g.get("note")})
