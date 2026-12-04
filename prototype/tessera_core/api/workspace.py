@@ -242,6 +242,16 @@ def save_logged(store, what: str, record_id: str, after: dict) -> None:
     store.save(during=lambda s: changes.log(s, what, record_id, "update", after=after, term_id=store.term_id))
 
 
+def _with_auto(rule: dict, ws: dict) -> dict:
+    """max_parallel "auto": the numbers it stands for now (sections / slots), for the rule's text."""
+    from core.translate import resolve_auto
+    auto = rule["type"] == "count" or (rule["type"] == "max_parallel" and rule["params"].get("max") == "auto")
+    if not auto or rule_problems(rule, ws):
+        return rule
+    others = [core_rule(r) for r in ws["rules"] if r["status"] == "approved" and r["id"] != rule["id"]]
+    return resolve_auto(term_raw(ws), [rule, *others])[0] | {"params": rule["params"]}
+
+
 def view(ws: dict) -> dict:
     """The workspace plus what the UI needs computed (plain-English rules, problems, usage counts)."""
     out = copy.deepcopy(ws)
@@ -254,7 +264,7 @@ def view(ws: dict) -> dict:
     out["usage"] = entry_usage(ws) or out.get("usage")  # B7: from the AI call records (llm_call), same shape
     rules = []
     for r in ws["rules"]:
-        rules.append({**r, "text": describe(core_rule(r)), "problems": rule_problems(r, ws)})
+        rules.append({**r, "text": describe(_with_auto(core_rule(r), ws)), "problems": rule_problems(r, ws)})
     out["rules"] = rules
     used: dict[str, int] = {}
     for c in ws["courses"]:

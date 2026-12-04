@@ -31,7 +31,7 @@ from api.workspace import (
     rule_problems, same_rule, save_logged, term_errors, term_raw, view,
 )
 from core.registrar import display_names, import_registrar, read_groups
-from core.solve import solve, solve_preferences_first
+from core.solve import solve, solve_preferences_first, without_professor_preferences
 from db.llm_log import app_llm  # each call recorded (B6)
 
 router = APIRouter(prefix="/api")
