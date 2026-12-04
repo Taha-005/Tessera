@@ -34,3 +34,16 @@ One line each: the choice, then why. Newest stage last.
 - Removing a document deletes the rows that were read from it (sections, plans, people links...; each stage registers its tables), keeps the document row and the file: otherwise a wrong file could never be replaced.
 - Row and file are written in one transaction; if the row fails, the file is deleted again.
 - `uploaded_at` is ISO-8601 UTC text.
+
+## Stage 4: faculty list -> people
+- The history tables (`section`, `meeting`, `teaching`) are created in the stage 4 migration, because the stage 4 functions (`courses_taught`, `teaching_history`, `who_taught`, linking) need them; stage 5 adds their reader.
+- Faculty header row: the first row (within 20) naming Last Name and First Name, any sheet; header names have a few aliases (one dict at the top of `db/readers/faculty_list.py`).
+- full/part values accepted: Full Time / full-time / FT / F and Part Time / part-time / PT / P (case and punctuation ignored); anything else is reported for that row.
+- Rank must match a stored rank ignoring case and spaces; new ranks are added with `POST /api/db/ranks` first (not created from the file, so a typo cannot become a rank).
+- A person listed twice in one file: the second row is reported and not saved.
+- A person who reappears in a later list is set active again.
+- Name matching for teaching rows: 'Last, First', 'First Last', 'Dr. First Last', the display name, or a lone last name only when one person has it; initials alone ('A. Testperson') are never matched.
+- Preview runs in a session that is always rolled back (`db.engine.look`), so it can never write.
+- A failed import rolls back, then marks the document `failed` with the reason in a second small transaction.
+- `section.number` is text (as written: '1', '01', 'L1' are not guessed into numbers).
+- A meeting may have no time (all of days/start/end empty together): project courses and TBA rows still keep their section.

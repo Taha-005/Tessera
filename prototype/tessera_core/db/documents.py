@@ -26,8 +26,15 @@ from db.reference import check_year
 MAX_BYTES = 10 * 1024 * 1024
 EXTENSIONS = (".csv", ".xlsx")
 
-# Tables holding rows read from a document; filled by the stages that add them (deleted on removal).
-ROW_TABLES: list = []
+
+
+def row_tables() -> list:
+    """Tables holding rows read from a document (deleted when it is removed), children first."""
+    from db import models as m
+
+    names = ("Teaching", "Meeting", "Section", "CataloguePlan", "Projection", "DeptCorePlan", "OtherDemand",
+             "LabCategory")
+    return [getattr(m, n) for n in names if hasattr(m, n)]
 
 
 def now() -> str:
@@ -165,7 +172,7 @@ def remove(s: Session, document_id: int, user_id: int | None = None) -> Document
     if doc.status == "removed":
         return doc
     dropped = 0
-    for table in ROW_TABLES:
+    for table in row_tables():
         dropped += s.execute(delete(table).where(table.document_id == doc.id)).rowcount or 0
     before = changes.row(doc)
     doc.status = "removed"

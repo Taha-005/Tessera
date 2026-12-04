@@ -204,3 +204,70 @@ class Document(Base):
                         f"WHEN {_in('kind', TERM_DOC_KINDS)} THEN term_id IS NOT NULL AND catalogue_year IS NULL "
                         "ELSE catalogue_year IS NULL END", name="belongs_to"),
     )
+
+
+# ------------------------------------------------------------------ stage 4/5: history (what was taught)
+
+DAY_SETS = tuple("".join(d for i, d in enumerate("MTWRF") if n >> i & 1) for n in range(1, 32))
+MEETING_KINDS = ("lecture", "recitation", "lab")
+HHMM = "GLOB '[0-2][0-9]:[0-5][0-9]'"
+
+
+class Section(Base):
+    """A section of a past or current term, as the department's schedule file gives it."""
+
+    __tablename__ = "section"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    term_id: Mapped[str] = mapped_column(ForeignKey("term.id"), nullable=False)
+    crn: Mapped[str] = mapped_column(Text, nullable=False)
+    course_code: Mapped[str] = mapped_column(ForeignKey("course.code", onupdate="CASCADE"), nullable=False)
+    number: Mapped[str | None] = mapped_column(Text)
+    seat_cap: Mapped[int | None] = mapped_column(Integer)
+    min_cap: Mapped[int | None] = mapped_column(Integer)
+    max_cap: Mapped[int | None] = mapped_column(Integer)
+    reserved_for: Mapped[str | None] = mapped_column(Text)   # the "Major" column, as written
+    restriction: Mapped[str | None] = mapped_column(Text)    # the "Restriction on DCU" column, as written
+    note: Mapped[str | None] = mapped_column(Text)
+    document_id: Mapped[int | None] = mapped_column(ForeignKey("document.id"))
+    __table_args__ = (
+        UniqueConstraint("term_id", "crn", name="uq_section_term_crn"),
+        CheckConstraint("crn GLOB '[0-9][0-9][0-9][0-9][0-9]'", name="crn"),
+        CheckConstraint("(seat_cap IS NULL OR seat_cap >= 0) AND (min_cap IS NULL OR min_cap >= 0) "
+                        "AND (max_cap IS NULL OR max_cap >= 0)", name="caps"),
+    )
+
+
+class Meeting(Base):
+    """One weekly meeting of a section (days in MTWRF order, HH:MM times; no time = not scheduled)."""
+
+    __tablename__ = "meeting"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    section_id: Mapped[int] = mapped_column(ForeignKey("section.id", ondelete="CASCADE"), nullable=False)
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    days: Mapped[str | None] = mapped_column(Text)
+    start: Mapped[str | None] = mapped_column(Text)
+    end: Mapped[str | None] = mapped_column(Text)
+    building: Mapped[str | None] = mapped_column(Text)
+    room: Mapped[str | None] = mapped_column(Text)
+    document_id: Mapped[int | None] = mapped_column(ForeignKey("document.id"))
+    __table_args__ = (
+        CheckConstraint(_in("kind", MEETING_KINDS), name="kind"),
+        CheckConstraint(f"days IS NULL OR {_in('days', DAY_SETS)}", name="days"),
+        CheckConstraint(f'(start IS NULL AND "end" IS NULL AND days IS NULL) OR '
+                        f'(start {HHMM} AND "end" {HHMM} AND start < "end" AND days IS NOT NULL)', name="time"),
+    )
+
+
+class Teaching(Base):
+    """Who taught a section (the lecture instructor of a lecture course, or the instructor of a lab course)."""
+
+    __tablename__ = "teaching"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    section_id: Mapped[int] = mapped_column(ForeignKey("section.id", ondelete="CASCADE"), nullable=False)
+    person_id: Mapped[int | None] = mapped_column(ForeignKey("person.id"))
+    name_as_written: Mapped[str] = mapped_column(Text, nullable=False)
+    document_id: Mapped[int | None] = mapped_column(ForeignKey("document.id"))
+    __table_args__ = (
+        UniqueConstraint("section_id", "name_as_written", name="uq_teaching_section_name"),
+        CheckConstraint("trim(name_as_written) <> ''", name="name"),
+    )

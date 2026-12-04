@@ -13,6 +13,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy.exc import IntegrityError
 
 from db import documents as docs
+from db import history, imports
 from db import reference as ref
 from db.engine import ensure_ready, transaction
 from db.errors import NotFound, Refused
@@ -115,3 +116,38 @@ def download_document(document_id: int):
 def remove_document(document_id: int):
     with tx() as s:
         return docs.as_dict(docs.remove(s, document_id))
+
+
+@router.post("/documents/{document_id}/preview")
+def preview_document(document_id: int):
+    """What reading this document would save, and every problem found. Saves nothing."""
+    with errors():
+        return imports.preview(document_id, ensure_ready())
+
+
+@router.post("/documents/{document_id}/import")
+def import_document(document_id: int):
+    """Read the document and save it, all or nothing."""
+    with errors():
+        return imports.save(document_id, ensure_ready())
+
+
+# ------------------------------------------------------------------ history questions
+
+
+@router.get("/people/{person_id}/history")
+def teaching_history(person_id: int):
+    with tx() as s:
+        return history.teaching_history(s, person_id)
+
+
+@router.get("/people/{person_id}/terms/{term_id}")
+def courses_taught(person_id: int, term_id: str):
+    with tx() as s:
+        return history.courses_taught(s, person_id, term_id)
+
+
+@router.get("/courses/{code}/taught")
+def who_taught(code: str):
+    with tx() as s:
+        return history.who_taught(s, code)

@@ -97,3 +97,14 @@ def transaction(engine: Engine | None = None) -> Iterator[Session]:
     factory = sessionmaker(bind=engine or get_engine(), expire_on_commit=False, future=True)
     with factory() as s, s.begin():
         yield s
+
+
+@contextmanager
+def look(engine: Engine | None = None) -> Iterator[Session]:
+    """A session for reading or trying things out: everything is rolled back at the end."""
+    factory = sessionmaker(bind=engine or get_engine(), expire_on_commit=False, future=True)
+    with factory() as s:
+        try:
+            yield s
+        finally:
+            s.rollback()
