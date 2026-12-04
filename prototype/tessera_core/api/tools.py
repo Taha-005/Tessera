@@ -176,12 +176,23 @@ def course(ws: dict, course_id: str) -> dict:
             "teaching_now": now}
 
 
+def _faculty_rank(ws: dict, name: str) -> str | None:
+    """The rank from the faculty list (what the card shows when no rank was set on the card)."""
+    from core.registrar import person_key
+    p = (ws.get("people") or {}).get(name) or {}
+    key = person_key(p.get("last", ""), p.get("first", ""))
+    return next((f.get("rank") for f in ws.get("faculty", []) if person_key(f["last"], f["first"]) == key), None)
+
+
 @tool("read", "One professor: card fields, courses they can teach, their rules, what they teach in the timetable and last year.",
       name="professor (as listed, e.g. Nassar)")
 def professor(ws: dict, name: str) -> dict:
     name = _prof(ws, name)
     cd = (ws.get("cards") or {}).get(name) or C.empty_card()
-    return {"name": name, "card_fields": cd.get("fields"), "card_notes": cd.get("notes"),
+    return {"name": name, "rank": cd.get("rank") or _faculty_rank(ws, name) or None,
+            "rank_set_on_card": bool(cd.get("rank")),
+            "employment": cd.get("employment"), "target_load": cd.get("target_load"),
+            "card_fields": cd.get("fields"), "card_notes": cd.get("notes"),
             "can_teach": [c["id"] for c in ws["courses"] if name in (c.get("pool") or [])],
             "last_year": {c["id"]: (c.get("last_year") or {}).get(name) for c in ws["courses"]
                           if (c.get("last_year") or {}).get(name)},
@@ -418,14 +429,24 @@ def remove_course(ws: dict, course_id: str) -> None:
       "blocked = [{\"days\": \"F\", \"start\": \"08:00\", \"end\": \"19:00\"}]; "
       "preference = {\"kind\": \"mornings\" | \"afternoons\" | \"days\", \"days\": [..], \"weight\": 1-5}; "
       "max_load = sections in total; counts = {course: {\"max\": n} or {\"exact\": n}}. "
-      "can_teach = the FULL list of course codes they can teach.",
+      "can_teach = the FULL list of course codes they can teach. rank, employment (full/part-time) and "
+      "target_load are their own arguments (not fields), and can be changed here.",
       name="professor", fields="?object field -> value (null clears)", can_teach="?list of course codes",
-      notes="?the card's notes text (replaces it)", rank="?e.g. Professor (\"\" = back to the faculty list)",
+      notes="?the card's notes text (replaces it)",
+      rank="?e.g. Lecturer, Professor: set it whenever the person states a rank (\"\" = use the faculty list's rank again)",
       employment="?Full-time | Part-time | \"\"", target_load="?number of sections (\"\" clears)")
 def edit_card(ws: dict, name: str, fields: dict | None = None, can_teach: list[str] | None = None,
               notes: str | None = None, rank: str | None = None, employment: str | None = None,
               target_load: int | str | None = None) -> None:
     name = _prof(ws, name)
+    if fields:  # rank / employment / target load sent inside fields: they are the card header, not fields
+        fields = dict(fields)
+        rank = fields.pop("rank", rank)
+        employment = fields.pop("employment", employment)
+        target_load = fields.pop("target_load", target_load)
+        fields = fields or None
+    if isinstance(employment, str) and employment.strip().lower().replace("-", " ") in ("full time", "fulltime", "part time", "parttime"):
+        employment = "Full-time" if employment.strip().lower().startswith("full") else "Part-time"
     if all(v is None for v in (fields, can_teach, notes, rank, employment, target_load)):
         raise ToolError("nothing to change on the card")
     C.put_card(name, C.CardIn(fields=fields, can_teach=[_course(ws, x)["id"] for x in can_teach] if can_teach is not None else None,
@@ -471,7 +492,15 @@ def rename_professor(ws: dict, old: str, new: str) -> None:
       source="?why (the person's words)", scope="?term | permanent")
 def add_rule(ws: dict, type: str, params: dict, hard: bool = True, weight: int | None = None,  # noqa: A002
              source: str | None = None, scope: str | None = None) -> None:
-    R.add_rule(m.RuleIn(type=type, params=_rule_params(ws, params), hard=hard, weight=weight if not hard else None,
+    params = _rule_params(ws, params)
+    who = params.get("instructor_id")
+    if who in ws["instructors"]:  # a card field can say it: fill the card, so the card shows it
+        patch = C.card_patch({"type": type, "params": params, "hard": hard, "weight": weight, "scope": scope},
+                             C.card(ws, who)["fields"], C.teaching(ws, who))
+        if patch:
+            C.put_card(who, C.CardIn(fields=patch), _req(ws))
+            return
+    R.add_rule(m.RuleIn(type=type, params=params, hard=hard, weight=weight if not hard else None,
                         source=source or "assistant", scope=scope or "term"), _req(ws))
 
 

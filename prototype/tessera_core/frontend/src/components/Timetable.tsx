@@ -22,7 +22,7 @@ export function Timetable({ ws }: { ws: Workspace }) {
   const unmet = Object.entries(res.soft_unmet ?? {})
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="flex flex-col">
       <div className="border-b border-line px-3 py-2">
         <b className="text-ink">{res.status === 'SOLVED' ? 'Best timetable found' : 'Valid timetable (time limit reached, maybe not the best)'}</b>
         {' · '}checker <b className={res.check?.passed ? 'text-[#1d6b2f]' : 'text-brand'}>{res.check?.passed ? 'PASS' : 'FAIL'}</b>
@@ -44,7 +44,7 @@ export function Timetable({ ws }: { ws: Workspace }) {
         </select>
         <span className="ml-auto"><ExportMenu ws={ws} /></span>
       </div>
-      <div className="min-h-0 flex-1 overflow-auto">
+      <div>
         {view === 'week' && <Week rows={shown} color={color} />}
         {view === 'cohort' && <CohortWeek ws={ws} rows={rows} color={color} />}
         {view === 'prof' && profs.filter((p) => !prof || p === prof).map((p) => {

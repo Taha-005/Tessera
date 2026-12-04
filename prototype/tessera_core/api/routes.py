@@ -167,14 +167,10 @@ def rename_professor(body: m.RenameIn, req: Request):
             raise HTTPException(404, f"no professor named {body.old!r}")
         if new in ws["instructors"] and new != body.old:
             raise HTTPException(409, f"{new!r} already exists")
+        if not new:
+            raise HTTPException(400, "the new name is empty")
         ws["instructors"] = [new if i == body.old else i for i in ws["instructors"]]
-        for c in ws["courses"]:
-            for sec in c["sections"]:
-                if sec.get("instructor") == body.old:
-                    sec["instructor"] = new
-        for r in ws["rules"]:
-            if r["params"].get("instructor_id") == body.old:
-                r["params"]["instructor_id"] = new
+        _apply_renames(ws, {body.old: new})
         s.save()
         return _out(s)
 
@@ -295,9 +291,15 @@ def import_groups(body: m.ImportGroupsIn, req: Request):
 
 
 def _apply_renames(ws: dict, renames: dict[str, str]) -> None:
+    """Move every trace of a professor to the new name: sections, can-teach lists, rules, the card
+    (notes, fields, rank), the faculty link and the timetables already solved. A name left behind
+    in a can-teach list would come back as a second professor, and a card left behind is lost."""
+    renames = {o: n for o, n in renames.items() if o != n}
     if not renames:
         return
     for c in ws["courses"]:
+        if c.get("pool"):
+            c["pool"] = list(dict.fromkeys(renames.get(p, p) for p in c["pool"]))
         for sec in c["sections"]:
             if sec.get("instructor") in renames:
                 sec["instructor"] = renames[sec["instructor"]]
@@ -306,6 +308,27 @@ def _apply_renames(ws: dict, renames: dict[str, str]) -> None:
     for r in ws["rules"]:
         if r["params"].get("instructor_id") in renames:
             r["params"]["instructor_id"] = renames[r["params"]["instructor_id"]]
+        if r.get("card") in renames:
+            old = r["card"]
+            r["card"] = renames[old]
+            if isinstance(r.get("source"), str) and r["source"].endswith(f": {old}"):
+                r["source"] = r["source"][: -len(old)] + renames[old]
+    for key in ("cards", "card_checks", "people"):
+        d = ws.get(key)
+        if isinstance(d, dict):
+            for o, n in renames.items():
+                if o in d and n not in d:
+                    d[n] = d.pop(o)
+    comp = ws.get("compare") or {}
+    for res in (ws.get("result"), ws.get("draft_result"), comp.get("a"), comp.get("b")):
+        if not isinstance(res, dict):
+            continue
+        for sec, who in (res.get("assignment") or {}).items():
+            if who in renames:
+                res["assignment"][sec] = renames[who]
+        for row in res.get("timetable") or []:
+            if row.get("instructor") in renames:
+                row["instructor"] = renames[row["instructor"]]
 
 
 # ------------------------------------------------------------------ agent: notes -> proposed rules

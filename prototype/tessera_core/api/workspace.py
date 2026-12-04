@@ -262,9 +262,13 @@ def view(ws: dict) -> dict:
     out["version"] = getattr(ws, "db_version", None)  # the stored entry's version (db/store.py), not the format
     from db.llm_log import entry_usage
     out["usage"] = entry_usage(ws) or out.get("usage")  # B7: from the AI call records (llm_call), same shape
+    from api.cards import card_patch, teaching
     rules = []
     for r in ws["rules"]:
-        rules.append({**r, "text": describe(_with_auto(core_rule(r), ws)), "problems": rule_problems(r, ws)})
+        who = (r.get("params") or {}).get("instructor_id")
+        fits = r.get("origin") != "card" and bool(card_patch(r, ((ws.get("cards") or {}).get(who) or {}).get("fields") or {},
+                                                             teaching(ws, who)))
+        rules.append({**r, "text": describe(_with_auto(core_rule(r), ws)), "problems": rule_problems(r, ws), "fits_card": fits})
     out["rules"] = rules
     used: dict[str, int] = {}
     for c in ws["courses"]:

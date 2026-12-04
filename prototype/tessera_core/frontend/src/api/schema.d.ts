@@ -596,6 +596,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cards/{name}/move-rule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move Rule
+         * @description Turn a rule about this professor into the card field that says the same, and remove the rule.
+         */
+        post: operations["move_rule_api_cards__name__move_rule_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/cards/{name}": {
         parameters: {
             query?: never;
@@ -2125,6 +2145,11 @@ export interface components {
             /** Csv */
             csv: string;
         };
+        /** MoveIn */
+        MoveIn: {
+            /** Rule Id */
+            rule_id: string;
+        };
         /** NotesIn */
         NotesIn: {
             /** Notes */
@@ -2353,6 +2378,11 @@ export interface components {
             text: string;
             /** Problems */
             problems: string[];
+            /**
+             * Fits Card
+             * @default false
+             */
+            fits_card: boolean;
         };
         /** RuleIn */
         RuleIn: {
@@ -3609,6 +3639,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    move_rule_api_cards__name__move_rule_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MoveIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workspace"];
                 };
             };
             /** @description Validation Error */
