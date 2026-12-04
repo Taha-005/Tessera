@@ -261,10 +261,11 @@ function NameEdit({ name }: { name: string }) {
   )
 }
 
-type RuleRow = { id: string; text: string; status: string; hard?: boolean; origin?: string | null; params: Record<string, unknown> }
+type RuleRow = { id: string; text: string; status: string; hard?: boolean; origin?: string | null; params: Record<string, unknown>; fits_card?: boolean }
 
 /** Rules about this professor made on the Rules tab or by the assistant (the card's own fields are above). */
 function CardRules({ ws, name }: { ws: Workspace; name: string }) {
+  const change = useChange()
   const mine = (ws.rules as unknown as RuleRow[]).filter((r) => r.params?.instructor_id === name && r.origin !== 'card' && ['approved', 'pending'].includes(r.status))
   if (!mine.length) return null
   return (
@@ -274,8 +275,13 @@ function CardRules({ ws, name }: { ws: Workspace; name: string }) {
         <div key={r.id}><b className="text-ink">{r.id}</b> {r.text}
           {r.hard === false && <span className="ml-1 rounded-[2px] bg-[#e8f2fb] px-1 text-[10px] text-link">preference</span>}
           {r.status === 'pending' && <span className="ml-1 rounded-[2px] bg-[#fff1e0] px-1 text-[10px] text-[#b35c00]">proposed, not used until approved</span>}
+          {r.fits_card && <button className="btn-link ml-2 text-[11px]" disabled={change.isPending} title="Put this in the card's fields above and remove the separate rule"
+            onClick={() => change.mutate(() => api.POST('/api/cards/{name}/move-rule', { params: { path: { name } }, body: { rule_id: r.id } }))}>move to card</button>}
         </div>
       ))}
+      {mine.filter((r) => r.fits_card).length > 1 && <button className="btn-link text-[11px]" disabled={change.isPending}
+        onClick={async () => { for (const r of mine.filter((x) => x.fits_card)) await change.mutateAsync(() => api.POST('/api/cards/{name}/move-rule', { params: { path: { name } }, body: { rule_id: r.id } })) }}>move all to card</button>}
+      {change.error && <div className="text-[11px] text-brand">{change.error.message}</div>}
     </div>
   )
 }

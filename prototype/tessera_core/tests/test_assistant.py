@@ -44,10 +44,10 @@ def test_read_answers_without_apply(tmp_path):
 def test_multi_edit_is_one_proposal_applied_together_and_logged(tmp_path):
     s = Script({"reply": "I propose two changes.", "propose": [
         {"tool": "set_sections", "args": {"course_id": "EECE 380", "sections": 4}, "summary": "EECE 380: 4 sections"},
-        {"tool": "add_rule", "args": {"type": "instructor_days", "params": {"instructor_id": "Nassar", "allowed_patterns": ["TR"]}},
-         "summary": "Nassar teaches TR only"}]})
+        {"tool": "add_rule", "args": {"type": "instructor_time_window", "params": {"instructor_id": "Nassar", "earliest": "10:00"}},
+         "summary": "Nassar not before 10"}]})  # no card field for this, so it stays a rule (TR only would go on the card)
     c = app(tmp_path, s)
-    ws = c.post("/api/assistant/chat", json={"text": "4 sections of 380, and Nassar TR only"}).json()
+    ws = c.post("/api/assistant/chat", json={"text": "4 sections of 380, and Nassar not before 10"}).json()
     p = last(ws)["proposal"]
     assert [x["ok"] for x in p["changes"]] == [True, True]
     assert {"what": "EECE 380 sections", "before": "3", "after": "4"} in p["changes"][0]["diff"]
@@ -57,7 +57,7 @@ def test_multi_edit_is_one_proposal_applied_together_and_logged(tmp_path):
     assert len(next(x for x in ws["courses"] if x["id"] == "EECE 380")["sections"]) == 4
     new = ws["rules"][-1]
     assert len(ws["rules"]) == n_rules + 1 and new["params"]["instructor_id"] == "Nassar" and new["scope"] == "this_term"  # B2: "term" is stored as this_term
-    assert [x["change"] for x in ws["assistant"]["log"]] == ["EECE 380: 4 sections", "Nassar teaches TR only".replace("Nassar", "Nassar")]
+    assert [x["change"] for x in ws["assistant"]["log"]] == ["EECE 380: 4 sections", "Nassar not before 10"]
     assert last(ws)["proposal"]["status"] == "applied"
 
 

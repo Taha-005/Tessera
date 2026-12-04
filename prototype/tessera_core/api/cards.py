@@ -136,6 +136,46 @@ def field_rules(name: str, f: dict) -> list[tuple[str, dict]]:
     return out
 
 
+def card_patch(rule: dict, fields: dict, teaches: list[str] | None = None) -> dict | None:
+    """The card fields that say the same as this rule (the reverse of field_rules), or None when the card has no
+    field for it. Merged with what the card already has: a blocked time is added, a count keeps max students."""
+    p, hard, t = rule.get("params") or {}, rule.get("hard", True), rule.get("type")
+    if not p.get("instructor_id") or rule.get("scope") == "permanent":
+        return None  # a permanent rule is copied to the next term; a card is this term only
+    keys = set(p) - {"instructor_id"}
+    if t == "instructor_days" and keys == {"allowed_patterns"} and p["allowed_patterns"]:
+        if hard:
+            return {"days": list(p["allowed_patterns"])}
+        return {"preference": {"kind": "days", "days": list(p["allowed_patterns"]), "weight": int(rule.get("weight") or 3)}}
+    if not hard:
+        if t == "instructor_time_window" and keys == {"latest"} and p["latest"] == "12:00":
+            return {"preference": {"kind": "mornings", "weight": int(rule.get("weight") or 3)}}
+        if t == "instructor_time_window" and keys == {"earliest"} and p["earliest"] == "12:00":
+            return {"preference": {"kind": "afternoons", "weight": int(rule.get("weight") or 3)}}
+        return None
+    if t == "instructor_windows" and keys == {"windows"} and p["windows"]:
+        return {"slots": [dict(w) for w in p["windows"]]}
+    if t == "instructor_blocked" and keys == {"days", "start", "end"}:
+        new = {"days": p["days"], "start": p["start"], "end": p["end"]}
+        have = [dict(b) for b in fields.get("blocked") or []]
+        return {"blocked": have + ([new] if new not in have else [])}
+    if t == "max_load" and keys == {"max"}:
+        return {"max_load": int(p["max"])}
+    if t == "teach_count" and "course_id" in keys and len(keys) == 2 and keys & {"max", "exact"} \
+            and (teaches is None or p["course_id"] in teaches):  # the card shows counts only for courses it lists
+        k = "exact" if "exact" in keys else "max"
+        counts = {c: dict(v) for c, v in (fields.get("counts") or {}).items()}
+        one = {x: v for x, v in counts.get(p["course_id"], {}).items() if x not in ("max", "exact")}
+        counts[p["course_id"]] = {**one, k: int(p[k])}
+        return {"counts": counts}
+    return None
+
+
+def teaching(ws: dict, name: str) -> list[str]:
+    """Courses this person can teach (the card's Can teach list)."""
+    return [c["id"] for c in ws["courses"] if name in (c.get("pool") or [])]
+
+
 def sync_rules(ws: dict, name: str) -> None:
     """Rebuild this card's rules from its fields (keeps ids stable where the field is unchanged)."""
     c = card(ws, name)
@@ -167,6 +207,30 @@ def set_pools(ws: dict, name: str, courses: list[str]) -> None:
         c["pool"] = pool
     if name not in ws["instructors"]:
         ws["instructors"].append(name)
+
+
+class MoveIn(BaseModel):
+    rule_id: str
+
+
+@router.post("/{name}/move-rule", response_model=m.Workspace)
+def move_rule(name: str, body: MoveIn, req: Request):
+    """Turn a rule about this professor into the card field that says the same, and remove the rule."""
+    s = req.app.state.store
+    with s.lock:
+        ws = s.ws
+        rule = next((r for r in ws["rules"] if r["id"] == body.rule_id), None)
+        if not rule or rule.get("origin") == "card" or (rule.get("params") or {}).get("instructor_id") != name:
+            raise HTTPException(404, f"no rule {body.rule_id} about {name} outside the card")
+        patch = card_patch(rule, card(ws, name)["fields"], teaching(ws, name))
+        if not patch:
+            raise HTTPException(422, "the card has no field for this rule; keep it on the Rules tab")
+        ws["rules"] = [r for r in ws["rules"] if r is not rule]
+        try:
+            return put_card(name, CardIn(fields=patch), req)
+        except Exception:
+            ws["rules"].append(rule)  # the card refused it: keep the rule
+            raise
 
 
 @router.put("/{name}", response_model=m.Workspace)

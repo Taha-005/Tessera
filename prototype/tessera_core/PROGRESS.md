@@ -118,6 +118,11 @@ Tests: `.venv\Scripts\python -m pytest -q tests` (215 pass, fake LLM; frontend `
   the name) and list the rules about that professor made on the Rules tab or by the assistant. Renaming now moves
   the card (notes, fields, rank), can-teach lists, card rules, the faculty link and solved timetables; before, the
   card was lost and a name left in a can-teach list came back as a second professor (`tests/test_rename_professor.py`).
+- **Card rules on the card** (2026-12-04): a rule about one professor that a card field can hold (days, slots,
+  blocked, mornings/afternoons/days preference, max load, sections of a course on the card) goes on the card: the
+  assistant's add_rule fills the card instead (`api/cards.py` card_patch), and older rules get "move to card" on
+  the card. Rules the card can't hold ("not before 10") stay rules. edit_card also takes rank/employment sent
+  inside fields ("Eid is full time" was refused), and the professor read shows rank and employment.
 
 - **Department feedback** (2026-12-03):
   - **Take rates:** off (`TAKE_RATES = False`; the column is hidden, the code and tests are kept).

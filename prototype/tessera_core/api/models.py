@@ -84,6 +84,7 @@ class Rule(BaseModel):
     scope: Literal["this_term", "permanent", "term"] | None = None  # this term only, or copied to the next ("term" = old name)
     text: str
     problems: list[str]
+    fits_card: bool = False  # a rule about one professor that a card field can hold ("move to card")
 
 
 class Question(BaseModel):
