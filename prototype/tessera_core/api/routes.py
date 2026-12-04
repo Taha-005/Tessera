@@ -664,9 +664,7 @@ def solve_progress(req: Request) -> dict[str, Any]:
 
 def _solve_a(term: dict, rules: list[dict], limit: float) -> dict:
     """A "Students first": overlaps first (pass 1), then the rest (pass 2). Professor preferences are not used."""
-    res = solve(copy.deepcopy(term), without_professor_preferences(rules), time_limit=limit, mode="students")
-    res.pop("_start", None)
-    return res
+    return solve(copy.deepcopy(term), without_professor_preferences(rules), time_limit=limit, mode="students")
 
 
 STRONG_WISH = 5  # B's fallback: professor preferences as soft rules of this weight
@@ -680,15 +678,24 @@ def _solve_b(term: dict, rules: list[dict], limit: float, relaxed: list[str], on
     res = solve_preferences_first(copy.deepcopy(term), rules, relaxed, time_limit=limit, mode="students",
                                   professors_only=True, clash_budget=CLASH_SEARCH_SECONDS, on_step=on_step)
     if res.get("status") in ("PREFERENCES_CLASH", "UNKNOWN"):
-        strong = [{**r, "weight": STRONG_WISH} if not r.get("hard", True) and "instructor_id" in r.get("params", {})
-                  and r["id"] not in relaxed else r for r in rules]
-        fb = solve(copy.deepcopy(term), strong, time_limit=limit, mode="students_profs")
-        fb.pop("_start", None)
-        if fb.get("timetable"):
-            fb.update(b_fallback=True, clashes=res.get("clashes") or [], relaxed=list(relaxed),
-                      clash_search_partial=res.get("clash_search_partial", res.get("status") == "UNKNOWN"))
-            res = fb
+        res = _b_fallback(term, rules, limit, relaxed, res)
     res["solve_mode"] = "professors_first"
+    return res
+
+
+def _b_fallback(term: dict, rules: list[dict], limit: float, relaxed: list[str], res: dict,
+                start: dict | None = None) -> dict:
+    """B as strong wishes: A's rules plus the professor preferences soft at weight 5. `start`: A's timetable as
+    the starting point (valid: this only adds soft wishes to A's rules), so it always finds at least that."""
+    strong = [{**r, "weight": STRONG_WISH} if not r.get("hard", True) and "instructor_id" in r.get("params", {})
+              and r["id"] not in relaxed else r for r in rules]
+    fb = solve(copy.deepcopy(term), strong, time_limit=limit, mode="students_profs", start=start)
+    fb.pop("_start", None)
+    if fb.get("timetable"):
+        fb.update(b_fallback=True, solve_mode="professors_first", clashes=res.get("clashes") or [],
+                  relaxed=list(relaxed), from_a=bool(start),
+                  clash_search_partial=res.get("clash_search_partial", res.get("status") == "UNKNOWN"))
+        return fb
     return res
 
 
@@ -729,12 +736,16 @@ def compare_modes(req: Request):
     try:
         if same:
             a = timed("a", _solve_a, term, rules, limit)
+            a.pop("_start", None)
             b = copy.deepcopy(a)
         else:
             with ThreadPoolExecutor(2) as pool:  # independent: both at once (each solver uses 8 of 16 threads)
                 fa = pool.submit(timed, "a", _solve_a, term, rules, limit)
                 fb = pool.submit(timed, "b", _solve_b, term, rules, limit, relaxed, step)
                 a, b = fa.result(), fb.result()
+            a_start = a.pop("_start", None)
+            if not b.get("timetable") and a.get("timetable") and a_start:  # B never ends empty
+                b = _b_fallback(term, rules, limit, relaxed, b, start={"hint": a_start["hint"]})
     finally:
         s.progress = None
     extra = dict(rules_used=[r["id"] for r in rules], defaults_skipped=skipped, targets_estimated=estimated, solved_at=now())

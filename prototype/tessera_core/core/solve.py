@@ -46,7 +46,7 @@ class _Ctx:
         self.penalties: list[tuple[int, cp_model.IntVar, str]] = []
         self.overlaps: list[tuple[int, cp_model.IntVar, str]] = []  # cohort overlap level
         self.blocks: list[tuple[int, cp_model.IntVar, str]] = []
-        self.forced: list[tuple[int, cp_model.IntVar, str]] = []  # a section with no fitting section of a course  # few_blocks: (weight, slot used, rule id)
+        self.forced: list[tuple[int, cp_model.IntVar, str]] = []  # a section with no fitting section of a course
         self.overlap_count: list[tuple[int, cp_model.IntVar]] = []  # (cohorts taking both, clash) per pair
         self.fulltime: list[tuple[str, int, cp_model.IntVar]] = []   # (full-timer, target, classes below it)
         self.day_balance: list[tuple[int, cp_model.IntVar]] = []     # (lectures, MWF/TR excess)
@@ -172,6 +172,7 @@ ORDER = {
     # as a weighted level above everything it overflows 64-bit integers on a real term).
     "forced_only": ["forced"],
 }
+MAX_OBJECTIVE = 2 ** 60  # CP-SAT rejects a model whose objective can overflow 64-bit integers
 FORCED_SHARE = 0.25  # share of the time limit for pass 0
 ORDER["weights"] = ORDER["students_profs"]
 MODES = ("students", "students_profs", "weights")
@@ -310,17 +311,21 @@ def _build(term: Term, constraints: list[dict], optimize: bool, mode: str = "stu
         if low:
             lw = {k: 2 ** i for i, k in enumerate(low)}
             levels["lower"] = (sum(lw[k] * levels[k][0] for k in low), sum(lw[k] * levels[k][1] for k in low))
-        weights, under, terms = {}, 0, []
         seq = [("lower" if k == _LOWER[0] else k) for k in ORDER[mode] if k == _LOWER[0] or k not in _LOWER[:-2]]
-        for name in seq:  # "lower" takes the place of the lowest goal (pass 2 keeps preferences under it)
-            if name not in levels:
-                continue
-            expr, bound = levels[name]
-            if not bound:
-                continue
-            weights[name] = under + 1
-            terms.append(weights[name] * expr)  # no "+=": it can grow a level's own expression in place
-            under += weights[name] * bound
+        seq = [k for k in seq if k in levels and levels[k][1]]
+
+        def stack(names: list[str]) -> tuple[dict[str, int], int]:
+            w, under = {}, 0
+            for name in names:  # "lower" takes the place of the lowest goal (pass 2 keeps preferences under it)
+                w[name] = under + 1
+                under += w[name] * levels[name][1]
+            return w, under
+        weights, under = stack(seq)
+        ctx.dropped_levels = []
+        while under > MAX_OBJECTIVE and len(seq) > 1:  # strict weights overflow 64 bits: drop the lowest goal
+            ctx.dropped_levels.append(seq.pop(0))
+            weights, under = stack(seq)
+        terms = [weights[n] * levels[n][0] for n in seq]  # no "+=": it can grow a level's own expression in place
         obj = sum(terms)
         ctx.level_weights = weights
         ctx.level_exprs = {k: e for k, (e, b) in levels.items() if b and k != "lower"}
@@ -458,6 +463,8 @@ def solve(term_source, constraints: list[dict], time_limit: float = 60, seed: in
     }
     if passes:
         out["passes"] = passes
+    if getattr(ctx, "dropped_levels", None):
+        out["dropped_goals"] = ctx.dropped_levels  # lowest tie-breakers left out: their weights would overflow
 
     if st in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         tt, who = {}, {}
