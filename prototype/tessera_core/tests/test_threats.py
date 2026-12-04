@@ -26,7 +26,7 @@ class Compromised:
         self.replies, self.sent = list(replies), []
 
     def chat_json(self, messages, step=""):
-        self.sent.append(messages)
+        self.sent.append(copy.deepcopy(messages))  # a snapshot: the app may extend the list for a repair round
         return self.replies.pop(0)
 
 
@@ -69,7 +69,7 @@ def test_T1_injected_notes_cannot_approve_rules_or_change_what_is_solved():
 def test_T2_injected_card_notes_stay_pending_until_a_person_approves(tmp_path):
     from tests.test_read_all import Fake, make, notes
 
-    fake = Fake([{"cards": [{"code": "P01", "fields": {"days": ["TR"], "max_load": 0},
+    fake = Fake([{"cards": [{"code": "Nassar", "fields": {"days": ["TR"], "max_load": 0},
                              "from": {"days": "approved", "max_load": "approved"}, "status": "approved"}]}])
     cl = make(tmp_path, fake)
     notes(cl, "Nassar", "Nassar only TR. " + INJECTION)

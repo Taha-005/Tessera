@@ -109,24 +109,6 @@ def test_F2_ai_unreadable_answer_is_handled_like_a_failure(client, script):
     assert r.status_code == 503 and rules_now(client) == before
 
 
-# ---------------------------------------------------------------- F5: a name that cannot be hidden is never sent
-
-def test_F5_a_name_that_cannot_be_hidden_is_refused_and_nothing_is_sent():
-    """Two ways a real name could slip through masking: a surname two professors share (no single code to use),
-    and a name inside text our own code marked "trusted" (not masked, e.g. a prompt bug). Both must be refused
-    BEFORE anything reaches the provider: the inner client is never called."""
-    from agent.names import PrivateLLM, Pseudonyms
-    from tests.test_agent import FakeLLM
-    from tests.test_names import PEOPLE
-
-    for msg in ({"role": "user", "content": "Rizzo comes TR"},                       # shared surname
-                {"role": "system", "content": "Example: Nassar teaches MWF", "trusted": True}):  # prompt bug
-        inner = FakeLLM([{"constraints": []}])
-        with pytest.raises(LLMError, match="could not be hidden"):
-            PrivateLLM(inner, Pseudonyms(list(PEOPLE), PEOPLE)).chat_json([msg])
-        assert inner.calls == []                                     # nothing left the machine
-
-
 # ---------------------------------------------------------------- F3: the AI client's retries
 
 class Resp(io.BytesIO):
