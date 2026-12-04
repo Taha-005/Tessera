@@ -128,7 +128,7 @@ function ProfCard({ ws, name, rank, employment, card }: { ws: Workspace; name: s
   return (
     <div className="panel">
       <div className="panel-head">
-        <span className="flex items-center gap-1">{name}
+        <span className="flex items-center gap-1"><NameEdit name={name} />
           <select className="field h-6 font-normal" aria-label={`${name} rank`} value={rank ?? ''} onChange={(e) => who({ rank: e.target.value })}>
             <option value="">rank unknown</option>
             {[...RANKS, ...(rank && !RANKS.includes(rank) ? [rank] : [])].map((r) => <option key={r} value={r}>{r}</option>)}
@@ -231,7 +231,51 @@ function ProfCard({ ws, name, rank, employment, card }: { ws: Workspace; name: s
           </Row>
         </div>
       </div>
+      <CardRules ws={ws} name={name} />
       {(change.error ?? autosave.error) && <div className="border-t border-line bg-[#fff4f4] px-3 py-1 text-brand">{(change.error ?? autosave.error)?.message}</div>}
+    </div>
+  )
+}
+
+/** The name, with a rename box. Renaming moves the card, sections, can-teach lists, rules and timetables. */
+function NameEdit({ name }: { name: string }) {
+  const change = useChange()
+  const [text, setText] = useState<string | null>(null)
+  const save = () => {
+    const v = (text ?? '').trim()
+    if (!v || v === name) { setText(null); return }
+    change.mutate(() => api.POST('/api/professors/rename', { body: { old: name, new: v } }), { onSuccess: () => setText(null) })
+  }
+  if (text === null) {
+    return <span className="flex items-center gap-1">{name}
+      <button className="btn-link text-[11px] font-normal" aria-label={`Rename ${name}`} title="Rename this professor everywhere" onClick={() => setText(name)}>✎</button></span>
+  }
+  return (
+    <span className="flex items-center gap-1 font-normal">
+      <input className="field h-6 w-36" autoFocus aria-label={`New name for ${name}`} value={text} onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => { if (e.key === 'Enter') save(); if (e.key === 'Escape') setText(null) }} />
+      <button className="btn-primary h-6" disabled={change.isPending} onClick={save}>Save</button>
+      <button className="btn h-6" onClick={() => setText(null)}>Cancel</button>
+      {change.error && <span className="text-[11px] text-brand">{change.error.message}</span>}
+    </span>
+  )
+}
+
+type RuleRow = { id: string; text: string; status: string; hard?: boolean; origin?: string | null; params: Record<string, unknown> }
+
+/** Rules about this professor made on the Rules tab or by the assistant (the card's own fields are above). */
+function CardRules({ ws, name }: { ws: Workspace; name: string }) {
+  const mine = (ws.rules as unknown as RuleRow[]).filter((r) => r.params?.instructor_id === name && r.origin !== 'card' && ['approved', 'pending'].includes(r.status))
+  if (!mine.length) return null
+  return (
+    <div className="border-t border-line px-3 py-2 text-[12px]">
+      <div className="mb-0.5 text-[11px] text-muted">Rules about {name} (change or remove them on the Rules tab)</div>
+      {mine.map((r) => (
+        <div key={r.id}><b className="text-ink">{r.id}</b> {r.text}
+          {r.hard === false && <span className="ml-1 rounded-[2px] bg-[#e8f2fb] px-1 text-[10px] text-link">preference</span>}
+          {r.status === 'pending' && <span className="ml-1 rounded-[2px] bg-[#fff1e0] px-1 text-[10px] text-[#b35c00]">proposed, not used until approved</span>}
+        </div>
+      ))}
     </div>
   )
 }

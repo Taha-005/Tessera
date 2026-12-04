@@ -113,6 +113,11 @@ Tests: `.venv\Scripts\python -m pytest -q tests` (215 pass, fake LLM; frontend `
   split a pasted text by professor). AI clients come from `db.llm_log.app_llm(app)` (recorded as before;
   `llm_call.sent_text` holds the real text; `llm_call_code` keeps earlier calls' codes, no new rows). Notes and
   card reading no longer stop to ask about unclear names first; upload column mapping sends headers as written.
+- **Timetable and professor cards** (2026-12-04): the Timetable tab has one scrollbar (the page); the grid is no
+  longer squeezed into a small inner box, and the day header stays pinned. Professor cards have a rename box (✎ by
+  the name) and list the rules about that professor made on the Rules tab or by the assistant. Renaming now moves
+  the card (notes, fields, rank), can-teach lists, card rules, the faculty link and solved timetables; before, the
+  card was lost and a name left in a can-teach list came back as a second professor (`tests/test_rename_professor.py`).
 
 - **Department feedback** (2026-12-03):
   - **Take rates:** off (`TAKE_RATES = False`; the column is hidden, the code and tests are kept).
