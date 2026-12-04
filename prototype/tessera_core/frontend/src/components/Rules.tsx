@@ -90,7 +90,7 @@ export function RulesPanel({ ws }: { ws: Workspace }) {
   const pending = by('pending'), approved = by('approved'), off = ws.rules.filter((r) => r.status === 'rejected' || r.status === 'dropped')
   const setStatus = (id: string, status: 'pending' | 'approved' | 'rejected') =>
     change.mutate(() => api.PATCH('/api/rules/{rid}/status', { params: { path: { rid: id } }, body: { status } }))
-  const approveAll = () => pending.filter((r) => !r.problems.length).forEach((r) => setStatus(r.id, 'approved'))
+  const approveAll = () => pending.filter((r) => !r.problems.length && r.type !== 'unsupported').forEach((r) => setStatus(r.id, 'approved'))
   const drop = async (r: Rule) => {
     if (await confirm(`Delete rule ${r.id}?`, <><b>{r.text}</b><Source text={r.source} /></>, 'Delete rule'))
       change.mutate(() => api.DELETE('/api/rules/{rid}', { params: { path: { rid: r.id } } }))
@@ -112,7 +112,9 @@ export function RulesPanel({ ws }: { ws: Workspace }) {
         <Group title={`Proposed: waiting for you (${pending.length})`} action={<button className="btn" onClick={approveAll}>Approve all valid</button>}>
           {pending.map((r) => (
             <RuleRow key={r.id} r={r}>
-              <button className="btn-primary" disabled={!!r.problems.length} onClick={() => setStatus(r.id, 'approved')}>Approve</button>
+              {r.type === 'unsupported'
+                ? <span className="text-[11px] text-[#8a6d00]">can't be used by the solver</span>
+                : <button className="btn-primary" disabled={!!r.problems.length} onClick={() => setStatus(r.id, 'approved')}>Approve</button>}
               <button className="btn" onClick={() => setStatus(r.id, 'rejected')}>Reject</button>
               <button className="btn-link" onClick={() => setEditing(r)}>Edit</button>
             </RuleRow>

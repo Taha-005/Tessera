@@ -37,6 +37,9 @@ Constraint types (use ONLY these; params exactly as listed):
     "X teaches at most one 210" -> max 1. The person must be someone who can teach the course.
 - max_load: {"instructor_id", "max": N}   (HARD only)
     "X can't teach more than 3 classes" -> max 3. Counts taught meetings (a shared lecture once, labs 0).
+- max_parallel: {"course_id", "max": N}   (HARD only)
+    rooms: at most N sections of the course may meet at overlapping times.
+    "321L: only one room, no two sections at the same time" -> course_id "EECE 321L", max 1.
 - instructor_blocked: {"instructor_id", "days": "MW", "start": "HH:MM", "end": "HH:MM"}
 - instructor_windows: {"instructor_id", "windows": [{"days": "TR", "start": "HH:MM", "end": "HH:MM"}, ...]}
     available slots: each class they teach must fit entirely inside ONE window.

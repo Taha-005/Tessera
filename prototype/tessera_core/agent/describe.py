@@ -51,6 +51,8 @@ def describe(c: dict) -> str:
     if t == "teach_count":
         n = f"exactly {p['exact']}" if p.get("exact") is not None else f"at most {p.get('max')}"
         return f"{p['instructor_id']} teaches {n} sections of {p['course_id']}"
+    if t == "max_parallel":
+        return f"at most {p['max']} section{'s' if p['max'] != 1 else ''} of {p['course_id']} at a time (rooms)"
     if t == "max_load":
         return f"{p['instructor_id']} teaches at most {p['max']} classes in total (a shared lecture counts once)"
     if t == "instructor_windows":
