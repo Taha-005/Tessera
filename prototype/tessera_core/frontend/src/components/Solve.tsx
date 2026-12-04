@@ -225,7 +225,7 @@ function line(cmp: Compare) {
     return `A: ${oa} conflicts, ${pa} · B: the professor preferences cannot all hold (${n} ${n === 1 ? 'clash' : 'clashes'}): switch to B to see which`
   }
   const ob = total(b.overlaps)
-  const head = `A: ${oa} conflicts, ${pa}${cmp.a?.a_is_b ? ' (B\'s timetable: A\'s own search ended with more)' : ''} · B: ${ob} conflicts, ${pct(b)}`
+  const head = `A: ${oa} conflicts, ${pa}${cmp.a?.a_is_b ? ' (A uses B\'s timetable: B\'s search found fewer conflicts)' : ''} · B: ${ob} conflicts, ${pct(b)}`
   // A cost only exists when B holds a professor preference that A broke; otherwise B is A's problem again.
   if (!b.preferences || !(a.preferences_unmet ?? []).length) return `${head} — same problem as A: no extra professor preferences approved`
   const cost = ob - oa
