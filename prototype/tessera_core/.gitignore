@@ -31,3 +31,6 @@ proposed_constraints.json
 *.db-wal
 *.db-shm
 /files/
+
+# one-backend lock (local runtime file)
+tessera.lock
