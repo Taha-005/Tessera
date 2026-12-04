@@ -18,7 +18,7 @@ from core import checker
 from core.input_check import check_constraints, check_term
 from core.planning import E_ROOMS, teach_caps
 from core.term import Meeting, Section, Term, load_term
-from core.translate import GROUPS, TIME_FILTERS, apply_time_filter, canonical, exempt_pairs
+from core.translate import GROUPS, TIME_FILTERS, apply_time_filter, canonical, exempt_pairs, with_rule_settings
 
 
 class _Ctx:
@@ -386,7 +386,7 @@ def solve(term_source, constraints: list[dict], time_limit: float = 60, seed: in
     if errors:
         return {"status": "INVALID_INPUT", "errors": errors}
 
-    term = load_term(raw)
+    term = load_term(with_rule_settings(raw, [c for c in constraints if c["type"] != "unsupported"]))
     unsupported = [c for c in constraints if c["type"] == "unsupported"]
     active = [c for c in constraints if c["type"] != "unsupported"]
 
@@ -522,7 +522,7 @@ def solve_preferences_first(term_source, constraints: list[dict], relaxed: list[
     if res["status"] != "NO_SOLUTION":
         return res
 
-    term = load_term(raw)
+    term = load_term(with_rule_settings(raw, [c for c in constraints if c["type"] != "unsupported"]))
     hard = [c for c in constraints if c["type"] != "unsupported" and c.get("hard", True)]
     pref_ids = {c["id"] for c in prefs}
     if not any(c["id"] in pref_ids for c in res["conflict"]):

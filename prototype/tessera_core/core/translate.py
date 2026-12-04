@@ -89,7 +89,31 @@ def instructor_windows(p: dict, m: Meeting, opt: TimeOption) -> bool:
     return m.instructor != p["instructor_id"] or fits_a_window(opt.days, opt.start, opt.end, p["windows"])
 
 
+def allowed_starts(p: dict, m: Meeting, opt: TimeOption) -> bool:
+    if m.course != p["course_id"] or m.name != p["part"]:
+        return True
+    return set(opt.days) <= set(p["days"]) and opt.start in {to_min(s) for s in p["starts"]}
+
+
+def with_rule_settings(raw: dict, constraints: list[dict]) -> dict:
+    """allowed_starts rules set the part's allowed-starts setting (the same one the Courses tab edits), so a
+    start the setting had left out becomes an option; the time filter then keeps only the rule's days.
+    The length always comes from the part's format (slot kinds)."""
+    rules = [c for c in constraints if c["type"] == "allowed_starts"]
+    if not rules:
+        return raw
+    raw = {**raw, "courses": [dict(c) for c in raw["courses"]]}
+    for c in raw["courses"]:
+        for r in rules:
+            if r["params"]["course_id"] == c["id"]:
+                c["components"] = [{**x, "starts": list(r["params"]["starts"])}
+                                   if (x.get("name") or x["kind"]) == r["params"]["part"] else x
+                                   for x in c.get("components") or []]
+    return raw
+
+
 TIME_FILTERS: dict[str, Callable[[dict, Meeting, TimeOption], bool]] = {
+    "allowed_starts": allowed_starts,
     "instructor_days": instructor_days,
     "instructor_time_window": instructor_time_window,
     "component_time_window": component_time_window,
@@ -248,6 +272,31 @@ def apply_max_parallel(ctx, con: dict) -> None:
             ctx.model.Add(sum(here) <= p["max"]).OnlyEnforceIf(on)
 
 
+def apply_spread(ctx, con: dict) -> None:
+    """Soft: the part's sections evenly over its days and over its start times (busiest - quietest, each)."""
+    p, m = con["params"], ctx.model
+    mts = [mt for mt in ctx.term.meetings if mt.course == p["course_id"] and mt.name == p["part"]]
+    if len(mts) < 2:
+        return
+    gaps = []
+    for key, buckets in (("day", sorted({d for mt in mts for o in mt.options for d in o.days})),
+                         ("start", sorted({o.start for mt in mts for o in mt.options}))):
+        if len(buckets) < 2:
+            continue
+        top = m.NewIntVar(0, len(mts), f"{con['id']} busiest {key}")
+        bottom = m.NewIntVar(0, len(mts), f"{con['id']} quietest {key}")
+        for b in buckets:
+            n = sum(ctx.x[mt.id][i] for mt in mts for i, o in enumerate(mt.options)
+                    if (b in o.days if key == "day" else o.start == b))
+            m.Add(n <= top)
+            m.Add(n >= bottom)
+        gaps.append(top - bottom)
+    if gaps:
+        pen = m.NewIntVar(0, 2 * len(mts), f"{con['id']} uneven")
+        m.Add(pen == sum(gaps))
+        ctx.penalties.append((con["weight"] * ctx.SOFT_SCALE, pen, con["id"]))
+
+
 def apply_fixed_section(ctx, con: dict) -> None:
     p, on = con["params"], ctx.switch[con["id"]]
     unit = next((m for m in ctx.term.meetings if m.main and p["section_id"] in m.sections), None)
@@ -344,5 +393,5 @@ def apply_day_balance(ctx, con: dict) -> None:
 
 
 GROUPS = {"cohort_overlap": apply_cohort_overlap, "no_clash_group": apply_no_clash_group, "teach_count": apply_teach_count,
-          "max_load": apply_max_load, "max_parallel": apply_max_parallel, "fixed_section": apply_fixed_section, "fulltime_first": apply_fulltime_first,
+          "max_load": apply_max_load, "max_parallel": apply_max_parallel, "spread": apply_spread, "fixed_section": apply_fixed_section, "fulltime_first": apply_fulltime_first,
           "day_balance": apply_day_balance}

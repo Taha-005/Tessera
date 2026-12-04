@@ -51,6 +51,11 @@ def describe(c: dict) -> str:
     if t == "teach_count":
         n = f"exactly {p['exact']}" if p.get("exact") is not None else f"at most {p.get('max')}"
         return f"{p['instructor_id']} teaches {n} sections of {p['course_id']}"
+    if t == "allowed_starts":
+        return f"{p['course_id']} {p['part']} starts only {p['days']} at {', '.join(p['starts'])}"
+    if t == "spread":
+        return (f"Spread {p['course_id']} {p['part']} sections evenly over their allowed days and start times "
+                f"(preference, weight {c.get('weight')})")
     if t == "max_parallel":
         return f"at most {p['max']} section{'s' if p['max'] != 1 else ''} of {p['course_id']} at a time (rooms)"
     if t == "max_load":
