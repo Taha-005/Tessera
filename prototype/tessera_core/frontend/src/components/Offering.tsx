@@ -6,7 +6,7 @@ import {
 } from '../offering'
 import { DraftSync } from '../draft'
 import { useChange, useConfirm, useDebounced } from '../state'
-import { UploadButton } from './Upload'
+import { ImportFileButton } from './Upload'
 
 type SlotKind = Workspace['slot_kinds'][string]
 type Draft = { term_name: string; slot_kinds: Record<string, SlotKind>; courses: Course[] }
@@ -43,19 +43,6 @@ export function OfferingPanel({ ws }: { ws: Workspace }) {
     }
   }
 
-  const notEmpty = draft.courses.length > 0
-  const importExport = async (file: File) => {
-    if (notEmpty && !(await confirm('Replace the offering?', <>Importing <b>{file.name}</b> replaces the courses, sections, rules and last result. Your notes are kept. Times in the file are <i>not</i> used for solving.</>, 'Import and replace'))) return
-    const csv = await file.text()
-    change.mutate(() => api.POST('/api/import/registrar', { body: { csv } }), { onSuccess: () => setShowReport(true) })
-  }
-  const importFaculty = async (file: File) => {
-    const buf = new Uint8Array(await file.arrayBuffer())
-    let bin = ''
-    buf.forEach((b) => { bin += String.fromCharCode(b) })
-    change.mutate(() => api.POST('/api/import/faculty', { body: { xlsx_base64: btoa(bin) } }))
-  }
-
   const total = draft.courses.reduce((n, c) => n + c.sections.length, 0)
   const shown = draft.courses.map((c, i) => [c, i] as const)
     .filter(([c]) => !filter || `${c.id} ${(c.also ?? []).join(' ')} ${c.title ?? ''} ${taughtBy(c)}`.toLowerCase().includes(filter.toLowerCase()))
@@ -65,9 +52,7 @@ export function OfferingPanel({ ws }: { ws: Workspace }) {
       <div className="panel-head">
         <span>Offering <span className="font-normal text-muted">· {draft.courses.length} courses, {total} sections</span></span>
         <div className="flex flex-wrap justify-end gap-2">
-          <UploadButton />
-          <FileButton label="Import registrar export" accept=".csv,text/csv" onFile={importExport} />
-          <FileButton label="Import faculty list" accept=".xlsx" onFile={importFaculty} />
+          <ImportFileButton onImported={(kind) => kind === 'registrar' && setShowReport(true)} />
           {ws.import_report && <button className="btn" onClick={() => setShowReport(true)}>Import report</button>}
           <button className="btn" onClick={() => setShowSlots(!showSlots)}>{showSlots ? 'Hide' : 'Edit'} time slots</button>
           <button className="btn-primary" onClick={() => { update({ ...draft, courses: [...draft.courses, newCourse(draft.courses.length + 1, draft.slot_kinds)] }); setEditing(draft.courses.length) }}>+ Course</button>
@@ -90,7 +75,7 @@ export function OfferingPanel({ ws }: { ws: Workspace }) {
       )}
       {draft.courses.length === 0 ? (
         <div className="px-3 py-6 text-center text-muted">
-          No courses yet. Start from <b>last year's export for the same term</b> (Import registrar export), press <b>+ Course</b>, or load an example from the header.
+          No courses yet. Start from <b>last year's export for the same term</b> (Import file), press <b>+ Course</b>, or load an example from the header.
         </div>
       ) : (
         <table className="w-full border-collapse text-[12px]">
@@ -115,17 +100,6 @@ export function OfferingPanel({ ws }: { ws: Workspace }) {
       )}
       {showReport && ws.import_report && <ImportReport report={ws.import_report} onClose={() => setShowReport(false)} />}
     </div>
-  )
-}
-
-function FileButton({ label, accept, onFile, primary }: { label: string; accept: string; onFile: (f: File) => void; primary?: boolean }) {
-  const ref = useRef<HTMLInputElement>(null)
-  return (
-    <>
-      <button className={primary ? 'btn-primary' : 'btn'} onClick={() => ref.current?.click()}>{label}</button>
-      <input ref={ref} type="file" accept={accept} className="hidden"
-        onChange={(e) => { const f = e.target.files?.[0]; if (f) onFile(f); e.target.value = '' }} />
-    </>
   )
 }
 

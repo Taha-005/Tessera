@@ -105,6 +105,9 @@ def _slot_key(days: str, minutes: int) -> str:
     return f"{days}_{minutes}min" if len(days) >= 2 else f"day_{minutes}min"
 
 
+REGISTRAR_COLUMNS = {"crn", "course", "section", "schedule_type", "primary_instructor", "days", "start", "end"}
+
+
 def import_registrar(csv_text: str, faculty: list[tuple[str, str]] = (), pools: bool = False) -> tuple[dict, dict]:
     """pools=True (release 3): last year's teachers become each course's POOL (the solver decides who
     teaches which section) with last year's counts kept as a hint; lab-only courses get an EMPTY pool
@@ -113,8 +116,7 @@ def import_registrar(csv_text: str, faculty: list[tuple[str, str]] = (), pools: 
     rows = list(csv.DictReader(io.StringIO(csv_text.lstrip("﻿"))))
     if not rows:
         raise ValueError("the file has no rows")
-    need = {"crn", "course", "section", "schedule_type", "primary_instructor", "days", "start", "end"}
-    missing = need - set(rows[0])
+    missing = REGISTRAR_COLUMNS - set(rows[0])
     if missing:
         raise ValueError(f"not a registrar export: missing columns {sorted(missing)}")
     term_name = (rows[0].get("term") or "").strip()

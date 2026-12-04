@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { api, type Workspace } from '../api/client'
 import { useAssistant, useChange, useDraft } from '../state'
 import { QuestionLine } from './Question'
-import { UploadButton } from './Upload'
+import { ImportFileButton } from './Upload'
 
 type Slot = { days: string; start: string; end: string }
 type Fields = {
@@ -39,7 +39,7 @@ export function ProfessorsTab({ ws }: { ws: Workspace }) {
       <div className="panel mb-2 flex flex-wrap items-center gap-3 px-3 py-2">
         <b className="text-[13px] text-ink">Professors · {ws.professors.length}</b>
         <input className="field w-48" placeholder="Find a professor…" value={filter} onChange={(e) => setFilter(e.target.value)} />
-        <UploadButton label="Upload a faculty list (any Excel/CSV)" />
+        <ImportFileButton label="Import a faculty list (any Excel/CSV)" />
         <button className="btn-primary" disabled={!fresh || change.isPending} onClick={() => change.mutate(() => api.POST('/api/cards/read-all'))}>
           {reading ? `Reading ${reading} card(s)…` : `Read all${fresh ? ` (${fresh} new)` : ''}`}
         </button>

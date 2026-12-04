@@ -24,6 +24,56 @@ from db.llm_log import app_llm  # each call recorded (B6)
 router = APIRouter(prefix="/api/upload")
 
 
+class DetectIn(BaseModel):
+    filename: str
+    content_base64: str
+
+
+TABLE = {"kind": "table", "label": "another table",
+         "how": "the agent proposes which column is what (it sees only headers and what the values look like); "
+                "you check it before anything is added"}
+
+
+def detect_kind(filename: str, data: bytes) -> dict[str, str]:
+    """Which import a file goes to, by code only: a registrar export (its columns) -> the registrar parser;
+    a faculty list (.xlsx with Last Name / First Name) -> the faculty import; anything else -> AI column mapping."""
+    import csv
+    import io
+
+    from core.registrar import REGISTRAR_COLUMNS
+    name = filename.lower()
+    if name.endswith((".csv", ".txt")):
+        first = data.decode("utf-8-sig", errors="replace").splitlines()[:1]
+        cols = {c.strip() for c in next(csv.reader(first), [])} if first else set()
+        if REGISTRAR_COLUMNS <= cols:
+            return {"kind": "registrar", "label": "registrar export",
+                    "how": "read by the registrar parser (no AI). It replaces the offering: courses, sections, "
+                           "rules and the last result (your notes are kept). Times in the file are not used."}
+    if name.endswith((".xlsx", ".xlsm")):
+        from openpyxl import load_workbook
+        try:
+            wb = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+        except Exception:  # noqa: BLE001 - not a workbook we can open: let the table reader say why
+            return TABLE
+        for sheet in wb.worksheets:
+            head = next((r for r in sheet.iter_rows(values_only=True) if any(r)), None)
+            if head and {"last name", "first name"} <= {str(h or "").strip().lower() for h in head}:
+                return {"kind": "faculty", "label": "faculty list",
+                        "how": "read by the faculty import (no AI): names and ranks; names already used are "
+                               "renamed if a new duplicate last name needs an initial."}
+    return TABLE
+
+
+@router.post("/detect")
+def detect(body: DetectIn) -> dict[str, str]:
+    """The one "Import file" button (Courses tab, Assistant): which import this file goes to, shown before applying."""
+    try:
+        data = base64.b64decode(body.content_base64)
+    except ValueError:
+        raise HTTPException(422, "Could not read this file: the upload was damaged") from None
+    return detect_kind(body.filename, data)
+
+
 class UploadIn(BaseModel):
     filename: str
     content_base64: str
