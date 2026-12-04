@@ -65,15 +65,16 @@ export function SolvePanel({ ws, timetable }: { ws: Workspace; timetable: React.
       {(solve.isError || fix.isError || compare.isError) && <Banner>{(solve.error ?? fix.error ?? compare.error)?.message}</Banner>}
       {/* No scroll box here: the page scrolls, so the timetable shows at full height. */}
       <div>
+        {!compare.isPending && !busy && <ShowSwitch ws={ws} />}
         {compare.isPending ? <Waiting>{solving}. A: fewest conflicts first. B: every professor preference holds, then fewest conflicts.</Waiting>
           : busy ? <Waiting>Solving… this can take up to {ws.settings.time_limit} s. If it is impossible, finding the smallest set of clashing rules takes a little longer.</Waiting>
-          : !res ? <>{<ShowSwitch ws={ws} />}<Waiting>Nothing solved yet. Approve your rules, then press <b>Solve</b>.</Waiting></>
+          : !res ? <><Waiting>Nothing solved yet. Approve your rules, then press <b>Solve</b>.</Waiting></>
           : res.status === 'INVALID_INPUT' ? <Banner>Fix these first:<ul className="m-0 pl-4">{res.errors?.map((e) => <li key={e}>{e}</li>)}</ul></Banner>
           : res.status === 'UNKNOWN' ? <Banner>{res.note} (change the solver time limit at the top right).</Banner>
           : FAILED.includes(res.status) ? <Conflict ws={ws} explaining={explain.isPending} explainError={explain.error?.message}
               onFix={(options) => fix.mutate(() => api.POST('/api/fix', { body: { options } }))}
               onCompromise={() => run('weights')} onRetry={() => explain.mutate(() => api.POST('/api/explain'))} />
-          : <>{<ShowSwitch ws={ws} />}<Fallback ws={ws} res={res} onRelax={relax} />{timetable}</>}
+          : <><Fallback ws={ws} res={res} onRelax={relax} />{timetable}</>}
       </div>
     </section>
   )

@@ -58,3 +58,33 @@ def test_b_never_ends_empty_strong_wishes_and_clash_list():
     res = routes._solve_b(raw, prefs, 5, [])
     assert res["timetable"] and res["b_fallback"] and res["clashes"]
     assert len(res.get("soft_unmet") or {}) == 1  # one of the two wishes cannot be met
+
+
+def test_too_many_goals_drop_the_lowest_instead_of_an_invalid_model(monkeypatch):
+    import core.solve as cs
+    from tests.test_dept_rules import _five_lectures_for_x
+    raw, prefs = _five_lectures_for_x()  # preference, day balance and tie-breakers: several goal levels
+    monkeypatch.setattr(cs, "MAX_OBJECTIVE", 0)  # stands in for weights that would overflow 64 bits
+    res = cs.solve(raw, prefs, time_limit=5, mode="students_profs")
+    assert res["status"].startswith("SOLVED") and res["dropped_goals"]
+
+
+def test_b_empty_still_shows_and_switch_and_relax_resolve_get_the_full_limit(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from api.main import create_app
+    from tests.test_dept_rules import add_prof_pref
+    limits = []
+    real_a, real_b = routes._solve_a, routes._solve_b
+    monkeypatch.setattr(routes, "_solve_a", lambda t, r, lim: (limits.append(lim), real_a(t, r, 5))[1])
+    monkeypatch.setattr(routes, "_solve_b", lambda t, r, lim, rel, step=None: {"status": "UNKNOWN"})  # B finds nothing
+    c = TestClient(create_app(tmp_path / "ws.json", None))
+    c.post("/api/workspace/example", json={"which": "prefs"})
+    ws = c.app.state.store.ws
+    add_prof_pref(ws)
+    ws["settings"]["time_limit"] = 7
+    cmp_ = c.post("/api/solve/compare").json()["compare"]
+    assert cmp_["b"]["timetable"] and cmp_["b"]["b_fallback"] and cmp_["b"]["from_a"]  # from A's timetable
+    assert c.post("/api/solve/compare/show", json={"which": "a"}).json()["compare"]["a"]["timetable"]
+    c.put("/api/relaxed", json={"relaxed": ["PP1"]})
+    cmp_ = c.post("/api/solve/compare").json()["compare"]
+    assert cmp_["a"]["timetable"] and limits == [7, 7]  # the re-solve gets the full time limit
