@@ -97,3 +97,14 @@ One line each: the choice, then why. Newest stage last.
 - compare: cohorts come from the term's department core plan for the version's season, else from the version's solved inputs. A cohort's "clashing section pairs" counts pairs of sections of two different courses that overlap; "clash-free combination" searches one section per course with no overlap (courses with no timed rows are listed as not scheduled). Instructor load = lecture rows + lab-course rows per name. Rows are matched by course, section, part and order to find moves and teacher changes.
 - Export: the Fall 202710 column order (`core/export_xlsx.LAYOUTS["fall"]`) for every term; times written like the registrar (` 8:00-8:50 `), days with commas; file name `<term name> v<number>.xlsx`. The export is returned, not stored as a document.
 - `POST /api/db/terms/{term}/export` without `version_id` saves the workspace's result as a draft first; with one, it must belong to that term.
+
+## Stage 9: logs
+- `change_log.term_id` is nullable (ranks, people and faculty lists belong to no term).
+- An import writes exactly ONE summary row (`what` = the document kind, `action` = import, `after` = the counts); the per-record rows of the functions it calls are skipped while it runs (`changes.summary_only`). Every change outside an import gets its own row with before/after.
+- A failed import still leaves one row: the document's status set to `failed`, written after the rollback in its own transaction (it records the failure, not the change).
+- `llm_call` is add-only as well (same triggers as `change_log`): it is a log too.
+- `seconds` of an LLM call = wall time from the first attempt to the end, retries and backoff included (what the person waited); `retries` = attempts after the first.
+- An answer that is not JSON is recorded as a failed call (tokens and cost kept) and still raises as before.
+- `sent_text` = every message of the call, `[role]` then content, as handed to `OpenRouterLLM` (behind `PrivateLLM` that is already masked). Without `PrivateLLM` it would hold what was sent unmasked, so the app must keep wrapping the client.
+- The callback is wrapped so a failing recorder never changes the LLM call's outcome; with `on_call=None` (the default) behaviour is unchanged.
+- The app is not wired to the recorder yet (that touches `api/` files owned by the teammate); `db.llm_log.recorder(term_id)` is ready for `OpenRouterLLM(on_call=...)`.

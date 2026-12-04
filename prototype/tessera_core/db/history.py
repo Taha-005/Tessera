@@ -28,7 +28,7 @@ def norm_days(written: str) -> str:
 
 
 def add_section(s: Session, term_id: str, crn: str, course_code: str, document_id: int | None = None,
-                **fields) -> Section:
+                by: str = "person", **fields) -> Section:
     get_term(s, term_id)
     crn = str(crn or "").strip()
     if not re.fullmatch(r"\d{5}", crn):
@@ -38,6 +38,8 @@ def add_section(s: Session, term_id: str, crn: str, course_code: str, document_i
     sec = Section(term_id=term_id, crn=crn, course_code=course_code, document_id=document_id, **fields)
     s.add(sec)
     s.flush()
+    changes.log(s, "section", str(sec.id), "create", after=changes.row(sec), term_id=term_id, by=by,
+                document_id=document_id)
     return sec
 
 
@@ -51,6 +53,8 @@ def add_meeting(s: Session, section: Section, kind: str, days: str | None = None
                 **fields)
     s.add(m)
     s.flush()
+    changes.log(s, "meeting", str(m.id), "create", after=changes.row(m), term_id=section.term_id,
+                document_id=document_id)
     return m
 
 
@@ -63,6 +67,8 @@ def add_teaching(s: Session, section: Section, name_as_written: str, document_id
                  document_id=document_id)
     s.add(t)
     s.flush()
+    changes.log(s, "teaching", str(t.id), "create", after=changes.row(t), term_id=section.term_id,
+                document_id=document_id)
     return t
 
 

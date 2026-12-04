@@ -46,8 +46,9 @@ def save(document_id: int, engine=None, user_id: int | None = None) -> dict:
     try:
         with transaction(engine) as s:
             doc, data = _load(s, document_id)
-            out = reader(doc.kind).save(s, doc, data)
-            documents.set_status(s, doc, "read")
+            with changes.summary_only(s):  # one summary row per import, written below
+                out = reader(doc.kind).save(s, doc, data)
+                documents.set_status(s, doc, "read")
             changes.log(s, doc.kind, str(doc.id), "import", after={k: v for k, v in out.items() if k != "problems"},
                         term_id=doc.term_id, by="import", document_id=doc.id, user_id=user_id)
         return {"document_id": document_id, "kind": doc.kind, **out}

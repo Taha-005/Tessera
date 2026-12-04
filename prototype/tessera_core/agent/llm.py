@@ -11,6 +11,7 @@ import os
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -45,8 +46,11 @@ class LLMError(RuntimeError):
 
 
 class OpenRouterLLM:
-    def __init__(self, model: str | None = None, timeout: float = 90, retries: int = 2, max_tokens: int = 4000):
+    def __init__(self, model: str | None = None, timeout: float = 90, retries: int = 2, max_tokens: int = 4000,
+                 on_call: Callable[[dict], None] | None = None):
         load_env()
+        # Optional: called once per call, failures included (e.g. db.llm_log.recorder). None = no change.
+        self.on_call = on_call
         self.key = os.environ.get("OPENROUTER_API_KEY")
         if not self.key:
             raise LLMError("OPENROUTER_API_KEY is not set (put it in .env in the project folder)")
@@ -66,6 +70,7 @@ class OpenRouterLLM:
             "Authorization": f"Bearer {self.key}", "Content-Type": "application/json",
             "X-Title": "Tessera EECE scheduling (503P)"})
         last = None
+        first = time.perf_counter()
         for attempt in range(self.retries + 1):
             t0 = time.perf_counter()
             try:
@@ -75,11 +80,13 @@ class OpenRouterLLM:
             except urllib.error.HTTPError as e:
                 last = f"HTTP {e.code}: {e.read()[:300].decode(errors='replace')}"
                 if e.code in (400, 401, 402, 403):
+                    self._report(step, messages, first, attempt, None, last)
                     raise LLMError(last) from None  # not worth retrying
             except (urllib.error.URLError, TimeoutError) as e:
                 last = str(e)
             time.sleep(2 ** attempt)
         else:
+            self._report(step, messages, first, self.retries, None, last)
             raise LLMError(f"LLM call failed after {self.retries + 1} tries: {last}")
 
         dt = time.perf_counter() - t0
@@ -93,7 +100,28 @@ class OpenRouterLLM:
                                "prompt_tokens": u.get("prompt_tokens"),
                                "completion_tokens": u.get("completion_tokens"), "cost_usd": u.get("cost")})
         text = data["choices"][0]["message"]["content"]
-        return parse_json(text)
+        try:
+            out = parse_json(text)
+        except (LLMError, ValueError) as e:
+            self._report(step, messages, first, attempt, u, str(e))
+            raise
+        self._report(step, messages, first, attempt, u, None)
+        return out
+
+    def _report(self, step: str, messages: list[dict], first: float, retries: int, u: dict | None,
+                error: str | None) -> None:
+        """One record per call for on_call; a failing callback never breaks the call."""
+        on_call = getattr(self, "on_call", None)
+        if on_call is None:
+            return
+        u = u or {}
+        try:
+            on_call({"step": step, "model": self.model, "seconds": round(time.perf_counter() - first, 3),
+                          "prompt_tokens": u.get("prompt_tokens"), "completion_tokens": u.get("completion_tokens"),
+                          "cost_usd": u.get("cost"), "ok": error is None, "error": error, "retries": retries,
+                          "sent_text": "\n\n".join(f"[{m.get('role', '')}]\n{m.get('content', '')}" for m in messages)})
+        except Exception:  # noqa: BLE001 - recording must not change what the caller sees
+            pass
 
 
 def parse_json(text: str) -> dict:

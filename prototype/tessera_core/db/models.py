@@ -490,3 +490,64 @@ SCHEDULE_TRIGGERS = [
 TRIGGER_NAMES = ["schedule_version_no_approved_insert", "schedule_version_frozen_update",
                  "schedule_version_frozen_delete", "schedule_row_frozen_insert", "schedule_row_frozen_update",
                  "schedule_row_frozen_delete", "term_approved_version_check"]
+
+
+# ------------------------------------------------------------------ stage 9: logs
+
+LOG_ACTIONS = ("create", "update", "delete", "approve", "import")
+LOG_BY = ("person", "agent", "import")
+
+
+class ChangeLog(Base):
+    """Every change, written in the same transaction as the change. Add-only (triggers refuse UPDATE/DELETE)."""
+
+    __tablename__ = "change_log"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    at: Mapped[str] = mapped_column(Text, nullable=False)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("user.id"))
+    term_id: Mapped[str | None] = mapped_column(ForeignKey("term.id"))
+    what: Mapped[str] = mapped_column(Text, nullable=False)
+    record_id: Mapped[str | None] = mapped_column(Text)
+    action: Mapped[str] = mapped_column(Text, nullable=False)
+    before: Mapped[dict | None] = mapped_column(JSON)
+    after: Mapped[dict | None] = mapped_column(JSON)
+    by: Mapped[str] = mapped_column(Text, nullable=False)
+    document_id: Mapped[int | None] = mapped_column(ForeignKey("document.id"))
+    __table_args__ = (
+        CheckConstraint(_in("action", LOG_ACTIONS), name="action"),
+        CheckConstraint(_in("by", LOG_BY), name="by"),
+        CheckConstraint("trim(what) <> ''", name="what"),
+    )
+
+
+class LlmCall(Base):
+    """One LLM call (failures included). sent_text is the masked text (P01... instead of names). Add-only."""
+
+    __tablename__ = "llm_call"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    at: Mapped[str] = mapped_column(Text, nullable=False)
+    term_id: Mapped[str | None] = mapped_column(ForeignKey("term.id"))
+    step: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    model: Mapped[str | None] = mapped_column(Text)
+    seconds: Mapped[float | None] = mapped_column(Float)
+    prompt_tokens: Mapped[int | None] = mapped_column(Integer)
+    completion_tokens: Mapped[int | None] = mapped_column(Integer)
+    cost_usd: Mapped[float | None] = mapped_column(Float)
+    ok: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    error: Mapped[str | None] = mapped_column(Text)
+    retries: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    sent_text: Mapped[str | None] = mapped_column(Text)
+    __table_args__ = (
+        CheckConstraint("retries >= 0", name="retries"),
+        CheckConstraint("seconds IS NULL OR seconds >= 0", name="seconds"),
+        CheckConstraint("(prompt_tokens IS NULL OR prompt_tokens >= 0) AND "
+                        "(completion_tokens IS NULL OR completion_tokens >= 0)", name="tokens"),
+        CheckConstraint("cost_usd IS NULL OR cost_usd >= 0", name="cost"),
+        CheckConstraint("ok = 1 OR error IS NOT NULL", name="error"),
+    )
+
+
+LOG_TRIGGERS = [
+    f"""CREATE TRIGGER {t}_add_only_{op.lower()} BEFORE {op} ON {t}
+       BEGIN SELECT RAISE(ABORT, '{t} is add-only: rows cannot be changed or deleted'); END"""
+    for t in ("change_log", "llm_call") for op in ("UPDATE", "DELETE")]

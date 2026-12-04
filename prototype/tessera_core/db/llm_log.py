@@ -1,0 +1,79 @@
+"""LLM call log and its metrics.
+
+`agent/llm.py` `OpenRouterLLM(on_call=...)` calls a function once per call, failures included. Point it at
+`recorder(term_id)` to keep every call here:
+
+    llm = PrivateLLM(OpenRouterLLM(on_call=db.llm_log.recorder("202710")), names)
+
+`sent_text` is what the client was given to send: behind PrivateLLM that is the masked text (P01... instead
+of professor names).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from db.engine import transaction
+from db.models import LlmCall
+from db.reference import now_iso
+
+FIELDS = ("step", "model", "seconds", "prompt_tokens", "completion_tokens", "cost_usd", "ok", "error", "retries",
+          "sent_text")
+
+
+def add_call(s: Session, info: dict, term_id: str | None = None) -> LlmCall:
+    c = LlmCall(at=now_iso(), term_id=term_id, **{k: info.get(k) for k in FIELDS if info.get(k) is not None})
+    c.ok = bool(info.get("ok"))
+    if not c.ok and not c.error:
+        c.error = "failed (no reason given)"
+    s.add(c)
+    s.flush()
+    return c
+
+
+def recorder(term_id: str | None = None, engine=None) -> Callable[[dict], None]:
+    """A callback for OpenRouterLLM(on_call=...): each call is saved in its own small transaction."""
+    def record(info: dict) -> None:
+        with transaction(engine) as s:
+            add_call(s, info, term_id)
+    return record
+
+
+def calls(s: Session, term_id: str | None = None, limit: int = 100) -> list[dict]:
+    q = select(LlmCall).order_by(LlmCall.id.desc()).limit(max(1, min(limit, 1000)))
+    if term_id:
+        q = q.where(LlmCall.term_id == term_id)
+    return [{"id": c.id, "at": c.at, "term_id": c.term_id, **{k: getattr(c, k) for k in FIELDS}} for c in s.scalars(q)]
+
+
+def _stats(rows: list[LlmCall]) -> dict:
+    n = len(rows)
+    secs = [r.seconds for r in rows if r.seconds is not None]
+    return {"calls": n, "cost_usd": round(sum(r.cost_usd or 0 for r in rows), 6),
+            "prompt_tokens": sum(r.prompt_tokens or 0 for r in rows),
+            "completion_tokens": sum(r.completion_tokens or 0 for r in rows),
+            "avg_seconds": round(sum(secs) / len(secs), 3) if secs else None,
+            "slowest_seconds": round(max(secs), 3) if secs else None,
+            "failures": sum(not r.ok for r in rows), "failure_rate": round(sum(not r.ok for r in rows) / n, 3) if n else 0,
+            "retried_calls": sum(r.retries > 0 for r in rows), "retries": sum(r.retries for r in rows),
+            "retry_rate": round(sum(r.retries > 0 for r in rows) / n, 3) if n else 0}
+
+
+def metrics(s: Session, term_id: str | None = None) -> dict:
+    """Cost and calls per term and step; average and slowest seconds per step; failure and retry rates."""
+    q = select(LlmCall)
+    if term_id:
+        q = q.where(LlmCall.term_id == term_id)
+    rows = list(s.scalars(q))
+    by_term_step: dict[tuple, list] = {}
+    by_step: dict[str, list] = {}
+    for r in rows:
+        by_term_step.setdefault((r.term_id, r.step), []).append(r)
+        by_step.setdefault(r.step, []).append(r)
+    return {"total": _stats(rows),
+            "by_step": [{"step": k, **_stats(v)} for k, v in sorted(by_step.items())],
+            "by_term_step": [{"term_id": t, "step": st, **_stats(v)}
+                             for (t, st), v in sorted(by_term_step.items(), key=lambda x: (x[0][0] or "", x[0][1]))]}

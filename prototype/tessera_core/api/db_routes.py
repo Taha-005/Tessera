@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, Response
 from sqlalchemy.exc import IntegrityError
 
 from db import documents as docs
-from db import catalogue, history, imports, planning, schedules
+from db import catalogue, changes, history, imports, llm_log, planning, schedules
 from db import reference as ref
 from db.engine import ensure_ready, transaction
 from db.errors import NotFound, Refused
@@ -249,3 +249,26 @@ def export_version(term_id: str, req: Request, body: dict | None = None):
     return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}",
                              "X-Version-Id": str(version_id)})
+
+
+# ------------------------------------------------------------------ logs
+
+
+@router.get("/log")
+def change_log(term_id: str | None = None, document_id: int | None = None, limit: int = 100):
+    """Latest changes first (add-only log)."""
+    with tx() as s:
+        return changes.recent(s, term_id, document_id, limit)
+
+
+@router.get("/llm/calls")
+def llm_calls(term_id: str | None = None, limit: int = 100):
+    with tx() as s:
+        return llm_log.calls(s, term_id, limit)
+
+
+@router.get("/llm/metrics")
+def llm_metrics(term_id: str | None = None):
+    """Cost and calls per term and step, average and slowest seconds per step, failure and retry rates."""
+    with tx() as s:
+        return llm_log.metrics(s, term_id)
