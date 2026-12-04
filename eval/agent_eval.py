@@ -31,7 +31,7 @@ os.environ.setdefault("TESSERA_FILES", str(Path(tempfile.mkdtemp())))
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import select  # noqa: E402
 
-from agent.llm import OpenRouterLLM  # noqa: E402
+from agent.llm import OpenRouterLLM, load_env  # noqa: E402
 from api.main import create_app  # noqa: E402
 from db.engine import transaction  # noqa: E402
 from db.models import LlmCall  # noqa: E402
@@ -207,6 +207,7 @@ def main(argv=None) -> int:
               "simple_parser": {"totals": totals(parser), "cases": parser}}
     print("simple parser:", report["simple_parser"]["totals"])
     if not a.parser_only:
+        load_env()  # the key may be only in prototype/tessera_core/.env, as the README says
         if not a.fake_ai and not os.environ.get("OPENROUTER_API_KEY"):
             raise SystemExit("OPENROUTER_API_KEY is not set (or use --parser-only)")
         agent, traced = run_agent(cases, a.traces, fake=a.fake_ai)
