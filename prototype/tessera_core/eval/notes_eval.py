@@ -45,7 +45,6 @@ TERM = {
 }
 
 # A note may have another right answer that means the same (the general "count" instead of a shortcut).
-SAME = {"max_parallel auto": [("count", True, {"course_id": "EECE 321L", "part": "lab", "per": "slot", "min": "floor(sections/slots)", "max": "ceil(sections/slots)"})]}
 
 # note -> expected rules: (type, hard, params that must match)
 CASES = [
@@ -55,7 +54,7 @@ CASES = [
     ("for ece 321L no two sections can be given at the same time as there is only one room to do the lab in",
      [("max_parallel", True, {"course_id": "EECE 321L", "max": 1})]),
     ("for eece 321L dont put two sections at the same time unless there are more sections than the slots",
-     [("max_parallel", True, {"course_id": "EECE 321L", "max": "auto"})]),
+     [("count", True, {"course_id": "EECE 321L", "part": "lab", "per": "slot", "min": "floor(sections/slots)", "max": "ceil(sections/slots)"})]),
     ("321L: use every lab slot, and only put two sections in the same slot when there are more sections than slots",
      [("count", True, {"course_id": "EECE 321L", "part": "lab", "per": "slot", "min": "floor(sections/slots)", "max": "ceil(sections/slots)"})]),
     ("at least 2 sections of 321L on Fridays",
@@ -112,8 +111,6 @@ def main(argv=None) -> int:
         try:
             ex = extract(note, json.loads(json.dumps(TERM)), llm)
             ok, why = score(expected, ex)
-            if not ok and expected == [("max_parallel", True, {"course_id": "EECE 321L", "max": "auto"})]:
-                ok, why = score(SAME["max_parallel auto"], ex)
             got = [f"{c['type']} {json.dumps(c.get('params'))}" for c in ex["constraints"]]
         except Exception as e:  # a failed call counts as wrong, the run goes on
             ok, why, got = False, f"error: {e}", []
