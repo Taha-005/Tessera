@@ -68,29 +68,36 @@ def loaded(s: Session, catalogue_year: str, program: str) -> bool:
                                                    CataloguePlan.program == program).limit(1)) is not None
 
 
+def expected_for(s: Session, program: str, cohort: str, academic_year: str, season: str) -> dict:
+    """The catalogue's courses for a program cohort in an academic year and season."""
+    program = check_program(program)
+    year = catalogue_year_for(cohort, academic_year)
+    info = {"program": program, "cohort": cohort.strip().upper(), "academic_year": academic_year, "season": season,
+            "catalogue_year": year, "term_no": term_no_for(cohort, season), "loaded": loaded(s, year, program)}
+    if not info["loaded"]:
+        return {**info, "courses": [], "placeholders": [], "error": f"catalogue {year} not loaded for {program}"}
+    if info["term_no"] is None:
+        return {**info, "courses": [], "placeholders": [], "error": None}
+    rows = list(s.scalars(select(CataloguePlan).where(CataloguePlan.catalogue_year == year,
+                                                      CataloguePlan.program == program,
+                                                      CataloguePlan.term_no == info["term_no"])
+                          .order_by(CataloguePlan.id)))
+    return {**info, "courses": [r.course_code for r in rows if r.course_code],
+            "placeholders": [r.placeholder for r in rows if r.placeholder], "error": None}
+
+
 def catalogue_for(s: Session, program: str, cohort: str, term_id: str) -> dict:
     """Which catalogue a program cohort follows in a term, and whether it is loaded."""
-    program = check_program(program)
     term = get_term(s, term_id)
-    year = catalogue_year_for(cohort, term.academic_year)
-    return {"program": program, "cohort": cohort.upper(), "term_id": term.id, "catalogue_year": year,
-            "term_no": term_no_for(cohort, term.season), "loaded": loaded(s, year, program)}
+    e = expected_for(s, program, cohort, term.academic_year, term.season)
+    return {"program": e["program"], "cohort": e["cohort"], "term_id": term.id, "catalogue_year": e["catalogue_year"],
+            "term_no": e["term_no"], "loaded": e["loaded"]}
 
 
 def expected_courses(s: Session, program: str, cohort: str, term_id: str) -> dict:
     """The catalogue's courses for this cohort in this term's season, or a clear 'not loaded' result."""
-    info = catalogue_for(s, program, cohort, term_id)
-    if not info["loaded"]:
-        return {**info, "courses": [], "placeholders": [], "error": f"catalogue {info['catalogue_year']} not loaded"
-                                                                   f" for {info['program']}"}
-    if info["term_no"] is None:
-        return {**info, "courses": [], "placeholders": [], "error": None}
-    rows = s.scalars(select(CataloguePlan).where(CataloguePlan.catalogue_year == info["catalogue_year"],
-                                                 CataloguePlan.program == info["program"],
-                                                 CataloguePlan.term_no == info["term_no"]).order_by(CataloguePlan.id))
-    rows = list(rows)
-    return {**info, "courses": [r.course_code for r in rows if r.course_code],
-            "placeholders": [r.placeholder for r in rows if r.placeholder], "error": None}
+    term = get_term(s, term_id)
+    return {"term_id": term.id, **expected_for(s, program, cohort, term.academic_year, term.season)}
 
 
 def replace_plan(s: Session, catalogue_year: str, program: str, rows: list[dict], document_id: int) -> int:

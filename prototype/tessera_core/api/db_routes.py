@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy.exc import IntegrityError
 
 from db import documents as docs
-from db import catalogue, history, imports
+from db import catalogue, history, imports, planning
 from db import reference as ref
 from db.engine import ensure_ready, transaction
 from db.errors import NotFound, Refused
@@ -161,3 +161,10 @@ def expected_courses(program: str, cohort: str, term_id: str):
     """The catalogue's courses for a program cohort in a term (or 'catalogue YYYY-YY not loaded')."""
     with tx() as s:
         return catalogue.expected_courses(s, program, cohort, term_id)
+
+
+@router.get("/terms/{term_id}/core-plan-check")
+def core_plan_check(term_id: str):
+    """The department's core plan vs the catalogue: courses on only one side, per season/cohort/program."""
+    with tx() as s:
+        return planning.core_plan_check(s, term_id)

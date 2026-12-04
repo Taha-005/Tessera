@@ -306,3 +306,85 @@ class CataloguePlan(Base):
         CheckConstraint("credits IS NULL OR credits >= 0", name="credits"),
         UniqueConstraint("catalogue_year", "program", "term_no", "course_code", name="uq_catalogue_plan_course"),
     )
+
+
+# ------------------------------------------------------------------ stage 7: projections and planning inputs
+
+LAB_CATEGORIES = ("core", "restricted_CCE", "restricted_CSE", "restricted_ECE", "elective")
+PLAN_SEASONS = ("fall", "spring")
+CODE_TEXT = "course_code = upper(trim(course_code)) AND course_code LIKE '% %'"
+
+
+class Projection(Base):
+    """Projected students per cohort and program for a term (projection figures only)."""
+
+    __tablename__ = "projection"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    term_id: Mapped[str] = mapped_column(ForeignKey("term.id"), nullable=False)
+    cohort: Mapped[str] = mapped_column(Text, nullable=False)
+    program: Mapped[str] = mapped_column(Text, nullable=False)
+    students: Mapped[int] = mapped_column(Integer, nullable=False)
+    document_id: Mapped[int] = mapped_column(ForeignKey("document.id"), nullable=False)
+    __table_args__ = (
+        UniqueConstraint("term_id", "cohort", "program", name="uq_projection_term_cohort_program"),
+        CheckConstraint(_in("cohort", COHORTS), name="cohort"),
+        CheckConstraint(_in("program", PROGRAMS), name="program"),
+        CheckConstraint("students >= 0", name="students"),
+    )
+
+
+class DeptCorePlan(Base):
+    """The department's core plan: which courses a cohort of a program takes in a season."""
+
+    __tablename__ = "dept_core_plan"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    term_id: Mapped[str] = mapped_column(ForeignKey("term.id"), nullable=False)
+    season: Mapped[str] = mapped_column(Text, nullable=False)
+    cohort: Mapped[str] = mapped_column(Text, nullable=False)
+    program: Mapped[str] = mapped_column(Text, nullable=False)
+    course_code: Mapped[str] = mapped_column(Text, nullable=False)
+    document_id: Mapped[int] = mapped_column(ForeignKey("document.id"), nullable=False)
+    __table_args__ = (
+        UniqueConstraint("term_id", "season", "cohort", "program", "course_code", name="uq_dept_core_plan_row"),
+        CheckConstraint(_in("season", PLAN_SEASONS), name="season"),
+        CheckConstraint(_in("cohort", COHORTS), name="cohort"),
+        CheckConstraint(_in("program", PROGRAMS), name="program"),
+        CheckConstraint(CODE_TEXT, name="course_code"),
+    )
+
+
+class OtherDemand(Base):
+    """Students from other departments taking our courses, and courses offered only to other departments."""
+
+    __tablename__ = "other_demand"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    term_id: Mapped[str] = mapped_column(ForeignKey("term.id"), nullable=False)
+    course_code: Mapped[str] = mapped_column(Text, nullable=False)
+    department: Mapped[str | None] = mapped_column(Text)
+    cohort: Mapped[str | None] = mapped_column(Text)
+    students: Mapped[int | None] = mapped_column(Integer)
+    note: Mapped[str | None] = mapped_column(Text)
+    only_other_dept: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("0"))
+    document_id: Mapped[int] = mapped_column(ForeignKey("document.id"), nullable=False)
+    __table_args__ = (
+        CheckConstraint(f"cohort IS NULL OR {_in('cohort', COHORTS)}", name="cohort"),
+        CheckConstraint("students IS NULL OR students >= 0", name="students"),
+        CheckConstraint(CODE_TEXT, name="course_code"),
+        CheckConstraint("only_other_dept = 1 OR (department IS NOT NULL AND students IS NOT NULL)", name="demand"),
+    )
+
+
+class LabCategory(Base):
+    """Lab lists of a term: core, restricted per program, elective (a lab may be in several)."""
+
+    __tablename__ = "lab_category"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    term_id: Mapped[str] = mapped_column(ForeignKey("term.id"), nullable=False)
+    course_code: Mapped[str] = mapped_column(Text, nullable=False)
+    category: Mapped[str] = mapped_column(Text, nullable=False)
+    document_id: Mapped[int] = mapped_column(ForeignKey("document.id"), nullable=False)
+    __table_args__ = (
+        UniqueConstraint("term_id", "course_code", "category", name="uq_lab_category_row"),
+        CheckConstraint(_in("category", LAB_CATEGORIES), name="category"),
+        CheckConstraint(CODE_TEXT, name="course_code"),
+    )

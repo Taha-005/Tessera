@@ -72,3 +72,15 @@ One line each: the choice, then why. Newest stage last.
 - Terms in the CSV may be Roman (I-XI) or numbers (1-11); `season` and `catalogue_year` columns are optional but, when given, must agree.
 - The same course twice in one program term is reported and the second row skipped (UNIQUE on year+program+term+course).
 - E4 has no summer term in a plan (XII does not exist): `expected_courses` returns an empty list, not an error.
+
+## Stage 7: projections and planning inputs
+- Reading a planning workbook replaces ALL planning inputs of its term (projection, core plan, other demand, lab lists), whichever document they came from: the latest workbook is the term's plan.
+- `other_demand.only_other_dept` (boolean) added for the "Courses ONLY to other Dep" list; those rows have no department, cohort or students (CHECK: ordinary demand rows need a department and a number).
+- The projection label may be "Fall Projection" or "Spring Projection"; it is stored for the uploaded term, with a note when the season differs. A projection cell must be one whole number (`100+20` sums only in "Other Dep Proj").
+- The "Fall regis so far" table is read only to mark its cells as placed; nothing from it is stored.
+- Table columns are contiguous program (and Total) cells right of the label, so side-by-side tables never mix.
+- Core plan: a row with exact "Fall" and "Spring" cells; the program columns are the contiguous CCE/CSE/ECE cells starting under each label; the cohort is the nearest E1-E4 cell to the left.
+- "Other Dep Proj" columns are cohort, course, department, students in that order unless a header row under the label names them; department is stored in capitals.
+- Lab list labels match "Core Lab(s)", "CCE/CSE/ECE Restricted Lab(s)", "Elective Lab(s)"; the lists are the cells under each label until the first empty one.
+- Every filled cell not used by a block is reported as `not_placed` (with its A1 address).
+- The core-plan check runs per season block in the workbook, against the catalogue for the same academic year and that season.
