@@ -20,7 +20,7 @@ import json
 import re
 import unicodedata
 
-from agent.llm import LLMError
+from agent.llm import LLMError, NotJSON
 
 TITLES = {"dr", "doctor", "prof", "professor", "mr", "mrs", "ms", "miss"}
 # Scheduling words that are never taken for an unknown person after a title ("dr (unknown person)").
@@ -33,7 +33,11 @@ COMMON = {"after", "before", "lecture", "lectures", "labs", "lab", "mornings", "
           "unknown", "person", "read", "reads", "card", "cards", "change", "changes", "edit", "edits", "field",
           "fields", "name", "names", "rename", "this", "that", "json", "draft", "solve", "apply", "rule", "reply",
           "propose", "proposed", "tool", "tools", "teacher", "teaching", "pool", "caps", "seats", "parts", "part",
-          "cohort", "cohorts", "plan", "grid", "term", "semester", "permanent", "overlap", "overlaps", "day"}  # "dr (unknown person)" is what a skipped name becomes
+          "cohort", "cohorts", "plan", "grid", "term", "semester", "permanent", "overlap", "overlaps", "day",
+          # spreadsheet headers and memo words seen in department files
+          "same", "total", "other", "offered", "major", "minor", "level", "year", "years", "room", "rooms", "title",
+          "time", "times", "hours", "credit", "credits", "core", "fall", "spring", "summer", "projection", "note",
+          "notes", "dept", "department", "faculty", "staff", "memo", "minutes", "meeting", "date", "subject"}  # "dr (unknown person)" is what a skipped name becomes
 WORD = re.compile(r"[^\W\d_]+(?:['\-.][^\W\d_]+)*\.?")
 CODE = re.compile(r"\bP\d{2,3}\b")
 
@@ -161,7 +165,11 @@ class PrivateLLM:
             if leak:
                 raise LLMError(f"not sent: {len(leak)} professor name(s) could not be hidden")
         self.sent += [m["content"] for m in masked]
-        return self.names.unmask(self.inner.chat_json(masked, step=step))
+        try:
+            out = self.inner.chat_json(masked, step=step)
+        except NotJSON as e:  # a plain-text answer still holds codes: give the caller real names
+            raise NotJSON(self.names.unmask(e.text)) from None
+        return self.names.unmask(out)
 
 
 def dumps(obj) -> str:  # small helper for tests

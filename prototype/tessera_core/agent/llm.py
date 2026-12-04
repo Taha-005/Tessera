@@ -124,6 +124,14 @@ class OpenRouterLLM:
             pass
 
 
+class NotJSON(LLMError):
+    """The model answered in plain text instead of JSON. `text` is the whole answer."""
+
+    def __init__(self, text: str):
+        super().__init__(f"LLM did not return JSON: {text[:200]!r}")
+        self.text = text
+
+
 def parse_json(text: str) -> dict:
     """Accept a bare JSON object, or one wrapped in ```json fences."""
     t = text.strip()
@@ -132,5 +140,5 @@ def parse_json(text: str) -> dict:
         t = t.rsplit("```", 1)[0]
     start, end = t.find("{"), t.rfind("}")
     if start == -1 or end == -1:
-        raise LLMError(f"LLM did not return JSON: {text[:200]!r}")
+        raise NotJSON(text)
     return json.loads(t[start:end + 1])

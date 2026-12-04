@@ -259,6 +259,9 @@ def view(ws: dict) -> dict:
     """The workspace plus what the UI needs computed (plain-English rules, problems, usage counts)."""
     out = copy.deepcopy(ws)
     out.pop("counters", None)
+    files = (out.get("assistant") or {}).get("attachments")
+    if files:  # documents attached to the chat: the screen needs only their names, not their full text
+        out["assistant"]["attachments"] = {i: {k: v for k, v in a.items() if k != "text"} for i, a in files.items()}
     out["version"] = getattr(ws, "db_version", None)  # the stored entry's version (db/store.py), not the format
     from db.llm_log import entry_usage
     out["usage"] = entry_usage(ws) or out.get("usage")  # B7: from the AI call records (llm_call), same shape

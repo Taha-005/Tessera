@@ -62,9 +62,10 @@ def test_multi_edit_is_one_proposal_applied_together_and_logged(tmp_path):
 
 
 def test_all_or_nothing(tmp_path):
-    s = Script({"reply": "", "propose": [
+    answer = {"reply": "", "propose": [
         {"tool": "set_sections", "args": {"course_id": "EECE 380", "sections": 5}, "summary": "380: 5"},
-        {"tool": "delete_rule", "args": {"rule_id": "H99"}, "summary": "delete H99"}]})
+        {"tool": "delete_rule", "args": {"rule_id": "H99"}, "summary": "delete H99"}]}
+    s = Script(answer, answer)  # the repair round can't fix H99 either
     c = app(tmp_path, s)
     ws = c.post("/api/assistant/chat", json={"text": "x"}).json()
     p = last(ws)["proposal"]
