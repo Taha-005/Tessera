@@ -64,8 +64,8 @@ screenshots: `reports/ui/`.
 
 ## Limits of this matrix
 
-- **What the screen shows is checked through the API**, not in a browser: tests confirm the status code and
-  message the UI displays, not the rendering.
+- **What the screen shows is checked in a browser only for F11 and F8-hard** (`eval/ui_check.py`, run by hand, not
+  in CI); for the other rows, tests confirm the status code and message the UI displays, not the rendering.
 - **Deliberate attacks** (prompt injection in notes, cards or the assistant chat, key leaks, unauthorised users)
   are in the threat model, [`threat-model.md`](threat-model.md), with their own tests in `tests/test_threats.py`.
 - **Every test cited here must exist:** `tests/test_docs_references.py` fails CI if one is renamed or deleted.
