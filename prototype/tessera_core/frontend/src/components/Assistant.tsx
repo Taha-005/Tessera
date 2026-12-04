@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api, errorText, type Workspace } from '../api/client'
 import { useQueryClient } from '@tanstack/react-query'
 import { useAssistant, useChange } from '../state'
+import { ImportDialog, isTable } from './Upload'
 
 type Diff = { what: string; before: string; after: string }
 type Change = { id: string; tool: string; summary: string; ok: boolean; error: string | null; diff: Diff[]; needs: string[]; applied?: boolean }
@@ -75,8 +76,11 @@ export function AssistantPanel({ ws }: { ws: Workspace }) {
     })
   }
   // Each file is read by the backend (no language model yet); it is sent with the next message.
+  const [importing, setImporting] = useState<File[]>([])  // spreadsheets: the same Import file path as Courses
   const attach = async (list: FileList | File[]) => {
-    const picked = Array.from(list)
+    const all = Array.from(list)
+    setImporting((now) => [...now, ...all.filter(isTable)])
+    const picked = all.filter((f) => !isTable(f))
     if (!picked.length) return
     setFileErr([]); setReading((n) => n + picked.length)
     await Promise.all(picked.map(async (f) => {
@@ -103,6 +107,7 @@ export function AssistantPanel({ ws }: { ws: Workspace }) {
       onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setOver(true) } }}
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(false) }}
       onDrop={(e) => { e.preventDefault(); setOver(false); attach(e.dataTransfer.files) }}>
+      {importing[0] && <ImportDialog key={importing[0].name} file={importing[0]} onClose={() => setImporting((now) => now.slice(1))} />}
       {over && <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-white/80 text-[14px] font-semibold text-link">Drop to attach</div>}
       <div className="flex items-center gap-2 border-b border-line bg-strip px-3 py-2">
         <span className="font-semibold text-ink">Assistant</span>
