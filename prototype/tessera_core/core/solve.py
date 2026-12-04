@@ -503,7 +503,8 @@ def _as_hard(c: dict) -> dict:
 
 def solve_preferences_first(term_source, constraints: list[dict], relaxed: list[str] = (),
                             time_limit: float = 60, seed: int = 1, max_clashes: int = 5,
-                            mode: str = "students_profs", professors_only: bool = False) -> dict:
+                            mode: str = "students_profs", professors_only: bool = False,
+                            keep_start: bool = False) -> dict:
     """Try to meet EVERY preference. Only if that is impossible, say which preferences clash.
 
     1. Every soft constraint (preference) is treated as a hard rule, except the ids in
@@ -527,7 +528,8 @@ def solve_preferences_first(term_source, constraints: list[dict], relaxed: list[
              and c["id"] not in relaxed and (not professors_only or "instructor_id" in c.get("params", {}))]
     hardened = [_as_hard(c) if c in prefs else c for c in constraints]
     res = solve(raw, hardened, time_limit, seed, mode=mode)
-    res.pop("_start", None)
+    if not keep_start:  # keep_start: Compare gives B's timetable to A as its starting point and conflict cap
+        res.pop("_start", None)
     res["mode"] = "preferences_first"
     res["preferences_tried_as_hard"] = [c["id"] for c in prefs]
     res["relaxed"] = list(relaxed)
