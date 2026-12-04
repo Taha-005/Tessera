@@ -661,12 +661,9 @@ def solve_progress(req: Request) -> dict[str, Any]:
     return {"side_by_side": p["side_by_side"], "elapsed": round(t - p["started"], 1), "total": total, "runs": runs}
 
 
-def _solve_a(term: dict, rules: list[dict], limit: float, start: dict | None = None) -> dict:
-    """A "Students first": overlaps first (pass 1), then the rest (pass 2). Professor preferences are not used.
-    start: B's "_start": A's pass 1 begins from B's timetable (valid for A: A only drops professor preferences)
-    and may not end with more conflicts than B."""
-    res = solve(copy.deepcopy(term), without_professor_preferences(rules), time_limit=limit, mode="students",
-                start=start)
+def _solve_a(term: dict, rules: list[dict], limit: float) -> dict:
+    """A "Students first": overlaps first (pass 1), then the rest (pass 2). Professor preferences are not used."""
+    res = solve(copy.deepcopy(term), without_professor_preferences(rules), time_limit=limit, mode="students")
     res.pop("_start", None)
     return res
 
@@ -675,17 +672,18 @@ def _solve_b(term: dict, rules: list[dict], limit: float, relaxed: list[str]) ->
     """B "Professors first": every approved professor preference is hard (except the ones a person relaxed),
     then the same two passes as A. If they cannot all hold: the preferences-first clash report."""
     res = solve_preferences_first(copy.deepcopy(term), rules, relaxed, time_limit=limit, mode="students",
-                                  professors_only=True, keep_start=True)
+                                  professors_only=True)
     res["solve_mode"] = "professors_first"
     return res
 
 
 @router.post("/solve/compare", response_model=m.Workspace)
 def compare_modes(req: Request):
-    """Solve: B (professors first), then A (students first) starting from B's timetable with "conflicts <= B's"
-    in its first pass, so A never shows more conflicts than B (if it still would, A shows B's timetable).
-    No professor preferences in play: one solve, shown as "A = B". Both are drafts until a person presses Use;
-    the A/B switch picks what the grid, lists and exports show (A by default)."""
+    """Solve: A (students first) and B (professors first) side by side, one time limit. If B ends with fewer
+    conflicts, A takes B's timetable (valid for A: A only drops professor preferences). No professor preferences
+    in play: one solve, shown as "A = B". Both are drafts until a person presses Use; the A/B switch picks what
+    the grid, lists and exports show (A by default)."""
+    from concurrent.futures import ThreadPoolExecutor
     s = _store(req)
     with s.lock:
         term, rules, skipped, estimated = _inputs(s.ws)
@@ -696,8 +694,8 @@ def compare_modes(req: Request):
     same = not any(not r.get("hard", True) and "instructor_id" in r.get("params", {}) and r["id"] not in relaxed
                    for r in rules)  # B would be A's problem again
     t0 = time.time()
-    runs = {"a": {"limit": limit}} if same else {"b": {"limit": limit}, "a": {"limit": limit}}
-    s.progress = {"side_by_side": False, "started": t0, "runs": runs}
+    runs = {"a": {"limit": limit}} if same else {"a": {"limit": limit}, "b": {"limit": limit}}
+    s.progress = {"side_by_side": True, "started": t0, "runs": runs}
 
     def timed(key, fn, *args):
         runs[key]["started"] = time.time()
@@ -710,8 +708,10 @@ def compare_modes(req: Request):
             a = timed("a", _solve_a, term, rules, limit)
             b = copy.deepcopy(a)
         else:
-            b = timed("b", _solve_b, term, rules, limit, relaxed)
-            a = timed("a", _solve_a, term, rules, limit, b.pop("_start", None))
+            with ThreadPoolExecutor(2) as pool:  # independent: both at once (each solver uses 8 of 16 threads)
+                fa = pool.submit(timed, "a", _solve_a, term, rules, limit)
+                fb = pool.submit(timed, "b", _solve_b, term, rules, limit, relaxed)
+                a, b = fa.result(), fb.result()
     finally:
         s.progress = None
     extra = dict(rules_used=[r["id"] for r in rules], defaults_skipped=skipped, targets_estimated=estimated, solved_at=now())
@@ -725,7 +725,7 @@ def compare_modes(req: Request):
         s.ws["explanation"] = None
         sa, sb = summary(s.ws, a), summary(s.ws, b)
         if not same and b.get("timetable") and sum((sa.get("overlaps") or {}).values()) > sum((sb.get("overlaps") or {}).values()):
-            a, sa = {**copy.deepcopy(b), "a_is_b": True}, sb  # A's own search ended worse: show B's timetable as A's
+            a, sa = {**copy.deepcopy(b), "a_is_b": True}, sb  # B's search found fewer: A takes B's timetable
         s.ws["compare"] = {"at": now(), "time_limit": limit, "seed": 1, "a": a, "b": b, "shown": "a", "used": None,
                            "seconds": round(time.time() - t0, 1), "same": same, "summary": {"a": sa, "b": sb}}
         s.save()

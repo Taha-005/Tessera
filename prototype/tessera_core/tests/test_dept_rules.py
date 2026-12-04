@@ -203,20 +203,19 @@ def add_prof_pref(ws: dict) -> None:
                                                      "allowed_patterns": ["MWF", "TR"]}})
 
 
-def test_solve_runs_b_then_a_from_b_and_keeps_both_as_drafts(tmp_path, monkeypatch):
+def test_solve_runs_a_and_b_side_by_side_and_keeps_both_as_drafts(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     from api import routes
     from api.main import create_app
     seen = []
     real_a, real_b = routes._solve_a, routes._solve_b
-    monkeypatch.setattr(routes, "_solve_a", lambda t, r, lim, start=None: (seen.append(("a", bool(start))),
-                                                                              real_a(t, r, 5, start))[1])
+    monkeypatch.setattr(routes, "_solve_a", lambda t, r, lim: (seen.append("a"), real_a(t, r, 5))[1])
     monkeypatch.setattr(routes, "_solve_b", lambda t, r, lim, rel: (seen.append("b"), real_b(t, r, 5, rel))[1])
     c = TestClient(create_app(tmp_path / "ws.json", None))
     c.post("/api/workspace/example", json={"which": "prefs"})
     add_prof_pref(c.app.state.store.ws)
     out = c.post("/api/solve/compare").json()
-    assert seen == ["b", ("a", True)]  # B first, A starts from B's timetable
+    assert sorted(seen) == ["a", "b"]
     cmp_ = out["compare"]
     assert cmp_["shown"] == "a" and cmp_["used"] is None and out["result"] is None  # drafts until Use
     assert cmp_["a"]["solve_mode"] == "students" and cmp_["b"]["solve_mode"] == "professors_first"
@@ -233,7 +232,7 @@ def test_no_professor_preferences_solves_once_a_equals_b(tmp_path, monkeypatch):
     from api.main import create_app
     seen = []
     real_a = routes._solve_a
-    monkeypatch.setattr(routes, "_solve_a", lambda t, r, lim, start=None: (seen.append("a"), real_a(t, r, 5, start))[1])
+    monkeypatch.setattr(routes, "_solve_a", lambda t, r, lim: (seen.append("a"), real_a(t, r, 5))[1])
     monkeypatch.setattr(routes, "_solve_b", lambda *a: seen.append("b"))
     c = TestClient(create_app(tmp_path / "ws.json", None))
     c.post("/api/workspace/example", json={"which": "hard"})
@@ -249,3 +248,33 @@ def test_health_reports_the_commit_and_progress_is_empty_when_idle(tmp_path):
     h = c.get("/api/health").json()
     assert h["ok"] and h["commit"] and "dirty" in h and h["started_at"]
     assert c.get("/api/solve/progress").json() == {}
+
+
+def test_b_with_fewer_conflicts_gives_a_its_timetable_in_one_time_limit(tmp_path, monkeypatch):
+    import time
+    from fastapi.testclient import TestClient
+    from api import routes
+    from api.main import create_app
+    real_a, real_b = routes._solve_a, routes._solve_b
+
+    spans = {}
+
+    def slow(fn, tag, *args):
+        t = time.time()
+        res = {**fn(*args), "tag": tag}
+        spans[tag] = (t, time.time())
+        return res
+    monkeypatch.setattr(routes, "_solve_a", lambda t, r, lim: slow(real_a, "a", t, r, 5))
+    monkeypatch.setattr(routes, "_solve_b", lambda t, r, lim, rel: slow(real_b, "b", t, r, 5, rel))
+    monkeypatch.setattr(routes, "summary", lambda ws, res: {"overlaps": {"E1": 5 if res.get("tag") == "a" else 2}})
+    c = TestClient(create_app(tmp_path / "ws.json", None))
+    c.post("/api/workspace/example", json={"which": "prefs"})
+    add_prof_pref(c.app.state.store.ws)
+    t0 = time.time()
+    cmp_ = c.post("/api/solve/compare").json()["compare"]
+    took = time.time() - t0
+    (a0, a1), (b0, b1) = spans["a"], spans["b"]
+    assert a0 < b1 and b0 < a1  # side by side: the two runs overlap
+    assert took < (a1 - a0) + (b1 - b0)  # about one time limit, not two
+    assert cmp_["a"]["a_is_b"] and cmp_["a"]["timetable"] == cmp_["b"]["timetable"]
+    assert cmp_["summary"]["a"]["overlaps"] == {"E1": 2}
