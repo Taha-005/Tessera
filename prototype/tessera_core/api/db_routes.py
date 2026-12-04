@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy.exc import IntegrityError
 
 from db import documents as docs
-from db import history, imports
+from db import catalogue, history, imports
 from db import reference as ref
 from db.engine import ensure_ready, transaction
 from db.errors import NotFound, Refused
@@ -151,3 +151,13 @@ def courses_taught(person_id: int, term_id: str):
 def who_taught(code: str):
     with tx() as s:
         return history.who_taught(s, code)
+
+
+# ------------------------------------------------------------------ catalogue
+
+
+@router.get("/catalogue/expected")
+def expected_courses(program: str, cohort: str, term_id: str):
+    """The catalogue's courses for a program cohort in a term (or 'catalogue YYYY-YY not loaded')."""
+    with tx() as s:
+        return catalogue.expected_courses(s, program, cohort, term_id)

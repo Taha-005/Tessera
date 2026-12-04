@@ -65,3 +65,10 @@ One line each: the choice, then why. Newest stage last.
 - Cross-lists are kept when a document is re-read or removed (a pair is a fact about the term; it has no document column).
 - Level column is read for nothing yet (the section table has no level).
 - Registrar export: the CSV's `term` column, when present, must equal the document's term (other rows are reported); a CRN with two different seat caps keeps the first and reports the second.
+
+## Stage 6: catalogue plans
+- `catalogue_plan.season` must agree with `term_no` (CHECK: term_no % 3), and course code XOR placeholder is a CHECK.
+- `course_code` in a plan is text, not a foreign key (plans name non-EECE courses like INDE 301 that the course table may not have); it is still normalised (`inde 301` -> `INDE 301`) and must look like a code.
+- Terms in the CSV may be Roman (I-XI) or numbers (1-11); `season` and `catalogue_year` columns are optional but, when given, must agree.
+- The same course twice in one program term is reported and the second row skipped (UNIQUE on year+program+term+course).
+- E4 has no summer term in a plan (XII does not exist): `expected_courses` returns an empty list, not an error.

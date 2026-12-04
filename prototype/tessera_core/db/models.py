@@ -271,3 +271,38 @@ class Teaching(Base):
         UniqueConstraint("section_id", "name_as_written", name="uq_teaching_section_name"),
         CheckConstraint("trim(name_as_written) <> ''", name="name"),
     )
+
+
+# ------------------------------------------------------------------ stage 6: catalogue plans
+
+PROGRAMS = ("CCE", "CSE", "ECE")
+COHORTS = ("E1", "E2", "E3", "E4")
+
+
+class CataloguePlan(Base):
+    """One line of a program's study plan in a catalogue year: a course OR elective wording, in term I-XI."""
+
+    __tablename__ = "catalogue_plan"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    catalogue_year: Mapped[str] = mapped_column(Text, nullable=False)
+    program: Mapped[str] = mapped_column(Text, nullable=False)
+    term_no: Mapped[int] = mapped_column(Integer, nullable=False)
+    season: Mapped[str] = mapped_column(Text, nullable=False)
+    course_code: Mapped[str | None] = mapped_column(Text)   # may be non-EECE (INDE 301); not a foreign key
+    placeholder: Mapped[str | None] = mapped_column(Text)   # elective wording
+    credits: Mapped[int | None] = mapped_column(Integer)
+    document_id: Mapped[int] = mapped_column(ForeignKey("document.id"), nullable=False)
+    __table_args__ = (
+        CheckConstraint(YEAR_OK, name="catalogue_year"),
+        CheckConstraint(_in("program", PROGRAMS), name="program"),
+        CheckConstraint("term_no BETWEEN 1 AND 11", name="term_no"),
+        # I, IV, VII, X fall; II, V, VIII, XI spring; III, VI, IX summer
+        CheckConstraint("season = CASE term_no % 3 WHEN 1 THEN 'fall' WHEN 2 THEN 'spring' ELSE 'summer' END",
+                        name="season"),
+        CheckConstraint("(course_code IS NULL) <> (placeholder IS NULL)", name="course_xor_placeholder"),
+        CheckConstraint("course_code IS NULL OR (course_code = upper(trim(course_code)) AND course_code LIKE '% %')",
+                        name="course_code"),
+        CheckConstraint("placeholder IS NULL OR trim(placeholder) <> ''", name="placeholder"),
+        CheckConstraint("credits IS NULL OR credits >= 0", name="credits"),
+        UniqueConstraint("catalogue_year", "program", "term_no", "course_code", name="uq_catalogue_plan_course"),
+    )
