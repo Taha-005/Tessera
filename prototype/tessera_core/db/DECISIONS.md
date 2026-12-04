@@ -198,3 +198,13 @@ One line each: the choice, then why. Newest stage last.
 - The code-to-person mapping is written in the same small transaction as the call's own row, after the call; it is never part of what is sent. The text sent holds only codes (checked by `PrivateLLM`, which refuses to send a leak, and by the test).
 - Each call is recorded in its own transaction (a log, written even when the call fails), not inside the workspace save; no `change_log` row for it, as for `llm_call` itself (stage 9: logs are not logged).
 - The stage 9 line "the app is not wired to the recorder yet" is superseded by this section.
+
+## Data foundation B7: department file times and levels, AI usage from the call records
+- Department files: an hour from 1 to 7 is read as afternoon (+12 h), for the start and the end separately (12:30-1:45 -> 12:30-13:45); 8 to 12 and 13 to 23 are read as they are. The rule assumes no class starts before 8:00, as in every file seen so far.
+- A converted time that still makes no sense (7:30-8:45 -> 19:30-08:45) is reported as a problem and the meeting is kept without a time, as for any bad time; it is never guessed.
+- Every converted time is listed in the preview (and in the save report) under `converted`: sheet, row, the cell as written, the time read, "converted, please check". The app has no screen for the department-file preview yet, so it is in the API answer only.
+- `db.readers.dept_schedule.parse_time` stays strict 24-hour (stage 8 uses it to read the solver's own times); department files go through the new `read_time`.
+- `section.level` (migration 0014) is the Level column as written ("Sophomore", "First", ...), not mapped to a code; `null` when the file has no Level column. It fills `schedule_row.level` of department versions and so the Level column of the export; Tessera versions keep the level the export code works out, as before.
+- `usage`, `llm_log` and `llm_sent` are no longer stored in new entries. An entry stored before keeps those keys exactly as they were stored (the old totals are history), even when it is saved again; the in-memory counters the app still updates are never written.
+- The usage the app shows (`Workspace.usage`, same fields and shape) is computed from `llm_call` for the term: calls and seconds of the calls that answered, tokens and cost of all calls (a failed call costs nothing but may have used tokens), plus an old entry's stored totals. Any database error shows the in-memory counters instead (the view never fails on that line).
+- `llm_log` and `llm_sent` were never part of the API response; their content is in `llm_call` (step, model, seconds, tokens, cost, masked text) from B6 on.

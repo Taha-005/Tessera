@@ -121,3 +121,29 @@ def metrics(s: Session, term_id: str | None = None) -> dict:
             "by_step": [{"step": k, **_stats(v)} for k, v in sorted(by_step.items())],
             "by_term_step": [{"term_id": t, "step": st, **_stats(v)}
                              for (t, st), v in sorted(by_term_step.items(), key=lambda x: (x[0][0] or "", x[0][1]))]}
+
+
+def usage(s: Session, term_id: str, legacy: dict | None = None) -> dict:
+    """The term's AI usage in the shape the app has always shown (`Workspace.usage`), computed from
+    `llm_call`: calls and seconds of the calls that answered, tokens and cost of all; plus what an entry
+    stored before B7 had counted itself (`legacy`)."""
+    rows = list(s.scalars(select(LlmCall).where(LlmCall.term_id == term_id)))
+    ok = [r for r in rows if r.ok]
+    old = legacy or {}
+    return {"calls": len(ok) + int(old.get("calls") or 0),
+            "prompt_tokens": sum(r.prompt_tokens or 0 for r in rows) + int(old.get("prompt_tokens") or 0),
+            "completion_tokens": sum(r.completion_tokens or 0 for r in rows) + int(old.get("completion_tokens") or 0),
+            "cost_usd": round(sum(r.cost_usd or 0 for r in rows) + float(old.get("cost_usd") or 0), 6),
+            "seconds": round(sum(r.seconds or 0 for r in ok) + float(old.get("seconds") or 0), 2)}
+
+
+def entry_usage(ws) -> dict | None:
+    """`usage` for a workspace entry loaded from the database (None for anything else, or on any error)."""
+    term_id = getattr(ws, "term_id", None)
+    if not term_id:
+        return None
+    try:
+        with transaction() as s:
+            return usage(s, term_id, (getattr(ws, "legacy", None) or {}).get("usage"))
+    except Exception:  # noqa: BLE001 - the view never fails on the usage line
+        return None

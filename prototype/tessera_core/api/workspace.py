@@ -240,6 +240,8 @@ def view(ws: dict) -> dict:
     out = copy.deepcopy(ws)
     out.pop("counters", None)
     out["version"] = getattr(ws, "db_version", None)  # the stored entry's version (db/store.py), not the format
+    from db.llm_log import entry_usage
+    out["usage"] = entry_usage(ws) or out.get("usage")  # B7: from the AI call records (llm_call), same shape
     rules = []
     for r in ws["rules"]:
         rules.append({**r, "text": describe(core_rule(r)), "problems": rule_problems(r, ws)})

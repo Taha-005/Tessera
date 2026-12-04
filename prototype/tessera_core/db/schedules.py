@@ -169,7 +169,7 @@ def build_department_version(s: Session, term_id: str, created_by: int | None = 
         for m in s.scalars(select(Meeting).where(Meeting.section_id == sec.id).order_by(Meeting.id)):
             main = m.kind == ("lab" if c.kind == "lab" else "lecture")
             shown = c.code if main or c.kind == "lab" else f"{c.code}r" if m.kind == "recitation" else f"{c.code} lab"
-            rows.append({"crn": sec.crn, "level": None, "course": shown, "base_course": c.code, "part": m.kind,
+            rows.append({"crn": sec.crn, "level": sec.level, "course": shown, "base_course": c.code, "part": m.kind,
                          "title": d.title, "credits": d.credits, "section": sec.number, "major": sec.reserved_for,
                          "restriction": sec.restriction, "days": m.days, "start": m.start, "end": m.end,
                          "room": " ".join(x for x in (m.building, m.room) if x) or None, "min_cap": sec.min_cap,

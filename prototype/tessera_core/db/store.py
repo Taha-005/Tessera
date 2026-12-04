@@ -46,10 +46,26 @@ KEEP_SAVES = 500   # how many recent saves (version, client) are remembered for 
 EXTRA_KEYS = ("start_report",)  # entry keys added by the data foundation (Store._load would drop them)
 
 
+OLD_KEYS = ("usage", "llm_log", "llm_sent")   # B7: kept only by entries stored before; llm_call holds them now
+
+
+def legacy_of(data: dict | None) -> dict:
+    """The old AI-usage keys an entry really holds (not the empty defaults), to keep as they were stored."""
+    out = {}
+    for k in OLD_KEYS:
+        v = (data or {}).get(k)
+        if (k == "usage" and isinstance(v, dict) and v.get("calls")) or (k != "usage" and v):
+            out[k] = v
+    return out
+
+
 class Entry(dict):
-    """The workspace dict, plus the entry's version for the view (`db_version`); behaves as a plain dict."""
+    """The workspace dict, plus the entry's version for the view (`db_version`), its term and the old
+    AI-usage keys it was stored with (`legacy`); behaves as a plain dict."""
 
     db_version: int | None = None
+    term_id: str | None = None
+    legacy: dict | None = None
 
 
 def loaded(data: dict) -> dict:
@@ -101,7 +117,7 @@ class DbStore:
             data = self._hooks.resolve(s, tid, data)
             ws = Entry(loaded(data))
             dbcards.link_people(s, ws, recheck=True)  # people added since (a faculty import) are found
-        ws.db_version = version
+        ws.db_version, ws.term_id, ws.legacy = version, tid, legacy_of(row.data if row else None)
         self.term_id, self.version, self._ws = tid, version, ws
         self._saves, self._base = [], version
         self._stored = {} if not row else {k: _dump(v) for k, v in row.data.items()}
@@ -192,7 +208,9 @@ class DbStore:
     def replace(self, ws: dict) -> None:
         with self.lock:
             e = Entry(ws)
-            e.db_version = self.version
+            old = self._ws
+            e.db_version, e.term_id = self.version, self.term_id
+            e.legacy = old.legacy if old is not None and old.legacy is not None else None
             self._ws = e
             self.save()
 
@@ -293,6 +311,11 @@ class Hooks:
         from db import schedules
         from db.models import ScheduleVersion
         data = json.loads(json.dumps(ws))
+        # B7: AI usage lives in llm_call; an entry stored before keeps its old keys exactly as they were
+        legacy = ws.legacy if getattr(ws, "legacy", None) is not None else legacy_of(data)
+        for k in OLD_KEYS:
+            data.pop(k, None)
+        data.update(copy.deepcopy(legacy))
         known = self.known.setdefault(term_id, {})
         made = False
         for key, sub in SLOTS:

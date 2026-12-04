@@ -234,6 +234,7 @@ class Section(Base):
     restriction: Mapped[str | None] = mapped_column(Text)    # the "Restriction on DCU" column, as written
     note: Mapped[str | None] = mapped_column(Text)
     document_id: Mapped[int | None] = mapped_column(ForeignKey("document.id"))
+    level: Mapped[str | None] = mapped_column(Text)          # B7: the "Level" column, as written
     __table_args__ = (
         UniqueConstraint("term_id", "crn", name="uq_section_term_crn"),
         CheckConstraint("crn GLOB '[0-9][0-9][0-9][0-9][0-9]'", name="crn"),
