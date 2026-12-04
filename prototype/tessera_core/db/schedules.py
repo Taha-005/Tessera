@@ -269,7 +269,7 @@ def _summary(rows: list[dict]) -> dict:
     return {"loads": loads, "split": {"MWF": sum(r["days"] == "MWF" for r in lect),
                                       "TR": sum(r["days"] == "TR" for r in lect),
                                       "other": sum(r["days"] not in ("MWF", "TR") for r in lect)},
-            "lectures_after_17": sum(r["start"] >= "17:00" for r in lect)}
+            "lectures_after_17": sum(bool(r["start"]) and r["start"] >= "17:00" for r in lect)}
 
 
 def _keyed(rows: list[dict]) -> dict[tuple, dict]:

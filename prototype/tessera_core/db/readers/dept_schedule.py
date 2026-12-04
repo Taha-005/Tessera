@@ -214,7 +214,8 @@ def _read_sheet(sheet: str, rows: list[tuple], first_row: int, cols: dict, secti
             last = None
             continue
         kind = "lab" if what["course"].endswith("L") else "lecture"
-        teachers = [t for t in TEACHER_SPLIT.split(cell(r, "instructor")) if t.strip()]
+        teachers = list(dict.fromkeys(" ".join(t.split()) for t in TEACHER_SPLIT.split(cell(r, "instructor"))
+                                      if t.strip()))
         if crn in by_crn:
             sec = by_crn[crn]
             if sec["course"] != what["course"]:

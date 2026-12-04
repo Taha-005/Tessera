@@ -174,7 +174,7 @@ def test_compare(db):
 def test_compare_finds_no_clash_free_combination(db):
     add_term()
     a = [row("EECE 901", "1", "MWF", "08:00", "08:50"), row("EECE 902", "1", "MWF", "08:00", "08:50"),
-         row("EECE 902", "2", "M", "08:00", "09:15")]
+         row("EECE 902", "2", "M", "08:00", "09:15"), row("EECE 904", "1", "TR", None, None)]
     with transaction() as s:
         v = schedules.save_version(s, "202710", a, "tessera", inputs={"core_plan": {"CSE E1": ["901", "902"]}}).id
         out = schedules.compare(s, v, v)

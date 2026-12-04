@@ -44,7 +44,7 @@ FALL = [[None, None, None, "Department of Invented Engineering"],
         fall_row("90150", "EECE 980L (by license only 20)", "Invented License Lab", 1, 1, "T", "14:00-16:45"),
         fall_row("9015", "EECE 911", "Bad CRN Course", 3, 1, "MWF", "9:00-9:50"),
         fall_row("90160", "EECE 912", "Bad Credits Course", "x", 1, "M,W,F", "11:00-11:50", "", "", "",
-                 "Testperson, Alice / Sampleton, Carla"),
+                 "Testperson, Alice / Sampleton, Carla / Testperson,  Alice"),
         fall_row("90170", "EECE 913", "Invented AL Course", 3, 2, "TR", "11:00-12:15"),
         fall_row("", "EECE 913 EL", "", "", 2, "F", "11:00-12:15"),
         fall_row("90180", "EECE 914P", "Invented Project", 3, 1)]

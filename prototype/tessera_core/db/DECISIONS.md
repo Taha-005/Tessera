@@ -108,3 +108,8 @@ One line each: the choice, then why. Newest stage last.
 - `sent_text` = every message of the call, `[role]` then content, as handed to `OpenRouterLLM` (behind `PrivateLLM` that is already masked). Without `PrivateLLM` it would hold what was sent unmasked, so the app must keep wrapping the client.
 - The callback is wrapped so a failing recorder never changes the LLM call's outcome; with `on_call=None` (the default) behaviour is unchanged.
 - The app is not wired to the recorder yet (that touches `api/` files owned by the teammate); `db.llm_log.recorder(term_id)` is ready for `OpenRouterLLM(on_call=...)`.
+
+## Finish
+- The pull request was NOT opened and nothing was pushed: the hard rules say "do not push anything and do not open a pull request", while the finish section says to open one. The stricter rule wins for an outward-facing step; the PR text is ready (see the final report).
+- Commit author for this branch: "Claude <noreply@anthropic.com>" (local git config only), so no personal address goes into the history.
+- One example name in a docstring (`'Rizzo A.'`, already used in `agent/names.py`) was replaced by an invented one in new code.

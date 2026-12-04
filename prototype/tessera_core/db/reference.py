@@ -223,7 +223,7 @@ def list_people(s: Session, active_only: bool = False) -> list[Person]:
 
 def match_person(s: Session, written: str) -> Person | None:
     """The one person a name as written in a file means, or None when unclear.
-    Accepts 'Last, First', 'First Last', 'Dr. First Last', a display name ('Rizzo A.') or a lone last name
+    Accepts 'Last, First', 'First Last', 'Dr. First Last', a display name ('Testperson A.') or a lone last name
     (only when exactly one person has it)."""
     text = re.sub(r"^(dr|prof|professor)\.?\s+", "", " ".join((written or "").split()), flags=re.I)
     if not text:
