@@ -59,11 +59,15 @@ class Term(Base):
 
 
 class Rank(Base):
-    """Academic ranks (editable list; a 'courses required per term' column can be added later)."""
+    """Academic ranks (editable list). courses_required = the REQUIRED teaching load per term (courses), the
+    default target of "full-timers first"; empty = not given (the solver's estimate is used)."""
 
     __tablename__ = "rank"
     name: Mapped[str] = mapped_column(Text, primary_key=True)
-    __table_args__ = (CheckConstraint("trim(name) <> ''", name="name"),)
+    courses_required: Mapped[int | None] = mapped_column(Integer)
+    __table_args__ = (CheckConstraint("trim(name) <> ''", name="name"),
+                      CheckConstraint("courses_required IS NULL OR (courses_required >= 0 AND courses_required <= 20)",
+                                      name="courses_required"))
 
 
 class Person(Base):
@@ -230,6 +234,7 @@ class Section(Base):
     restriction: Mapped[str | None] = mapped_column(Text)    # the "Restriction on DCU" column, as written
     note: Mapped[str | None] = mapped_column(Text)
     document_id: Mapped[int | None] = mapped_column(ForeignKey("document.id"))
+    level: Mapped[str | None] = mapped_column(Text)          # B7: the "Level" column, as written
     __table_args__ = (
         UniqueConstraint("term_id", "crn", name="uq_section_term_crn"),
         CheckConstraint("crn GLOB '[0-9][0-9][0-9][0-9][0-9]'", name="crn"),
@@ -417,6 +422,7 @@ class ScheduleVersion(Base):
     approved_by: Mapped[int | None] = mapped_column(ForeignKey("user.id"))
     approved_at: Mapped[str | None] = mapped_column(Text)
     note: Mapped[str | None] = mapped_column(Text)
+    result: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))  # B5: the solver's whole answer (drafts saved automatically)
     __table_args__ = (
         UniqueConstraint("term_id", "number", name="uq_schedule_version_term_number"),
         CheckConstraint("number >= 1", name="number"),
@@ -547,7 +553,57 @@ class LlmCall(Base):
     )
 
 
+class LlmCallCode(Base):
+    """B6: which professor code (P01...) an LLM call's masked text held, and the person it stood for. Kept
+    here only: the provider only ever saw the code. Add-only, like llm_call."""
+
+    __tablename__ = "llm_call_code"
+    call_id: Mapped[int] = mapped_column(ForeignKey("llm_call.id"), primary_key=True)
+    code: Mapped[str] = mapped_column(Text, primary_key=True)
+    person_id: Mapped[int | None] = mapped_column(ForeignKey("person.id"), index=True)  # None: no person matched
+    __table_args__ = (CheckConstraint("code GLOB 'P[0-9]*'", name="code"),)
+
+
 LOG_TRIGGERS = [
     f"""CREATE TRIGGER {t}_add_only_{op.lower()} BEFORE {op} ON {t}
        BEGIN SELECT RAISE(ABORT, '{t} is add-only: rows cannot be changed or deleted'); END"""
     for t in ("change_log", "llm_call") for op in ("UPDATE", "DELETE")]
+
+
+# ------------------------------------------------------------------ data foundation B1: the workspace in the database
+
+
+class Workspace(Base):
+    """A term's working copy: exactly the app's workspace dict as JSON (solver results are pointers to
+    schedule_version drafts, resolved when it is read). `version` goes up by one on every save."""
+
+    __tablename__ = "workspace"
+    term_id: Mapped[str] = mapped_column(ForeignKey("term.id"), primary_key=True)
+    data: Mapped[dict] = mapped_column(JSON, nullable=False)
+    version: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("1"))
+    updated_at: Mapped[str] = mapped_column(Text, nullable=False)
+    updated_by: Mapped[int | None] = mapped_column(ForeignKey("user.id"))
+    __table_args__ = (CheckConstraint("version >= 1", name="version"),)
+
+
+class AppSetting(Base):
+    """App-wide settings: exactly one row (id = 1). current_term_id = the term the app shows and edits."""
+
+    __tablename__ = "app_setting"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    current_term_id: Mapped[str | None] = mapped_column(ForeignKey("term.id"))
+    __table_args__ = (CheckConstraint("id = 1", name="one_row"),)
+
+
+# ------------------------------------------------------------------ data foundation B3: course format
+
+
+class CourseFormat(Base):
+    """A course's usual structure, kept across terms: {"components": [...parts...], "sections": n}. A new term's
+    offering starts from it; a term may differ (its own entry), and the difference is reported."""
+
+    __tablename__ = "course_format"
+    course_code: Mapped[str] = mapped_column(Text, primary_key=True)
+    format: Mapped[dict] = mapped_column(JSON, nullable=False)
+    updated_at: Mapped[str] = mapped_column(Text, nullable=False)
+    __table_args__ = (CheckConstraint(CODE_OK.replace("code", "course_code"), name="code"),)

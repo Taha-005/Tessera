@@ -2,6 +2,7 @@
 
 - `TESSERA_DB`: the database file (default `tessera.db` in the app folder, gitignored).
 - `TESSERA_FILES`: the folder for uploaded files (default `files/` in the app folder, gitignored).
+- `TESSERA_MODE`: `local` (default) or `cloud` (fake data only: a permanent banner, imports need a confirmation).
 
 Every write goes through the functions in this package, inside `transaction()`: all or nothing.
 """
@@ -31,6 +32,17 @@ def db_path() -> Path:
 
 def files_dir() -> Path:
     return Path(os.environ.get("TESSERA_FILES") or ROOT / "files")
+
+
+MODES = ("local", "cloud")
+
+
+def app_mode() -> str:
+    """`local` or `cloud` (TESSERA_MODE). Any other value stops the app from starting."""
+    m = (os.environ.get("TESSERA_MODE") or "local").strip().lower()
+    if m not in MODES:
+        raise ValueError(f"TESSERA_MODE must be one of {', '.join(MODES)}, not {m!r}")
+    return m
 
 
 def _on_connect(dbapi_conn, _record) -> None:

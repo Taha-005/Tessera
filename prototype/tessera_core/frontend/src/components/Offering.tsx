@@ -28,8 +28,9 @@ export function OfferingPanel({ ws }: { ws: Workspace }) {
   const server = JSON.stringify(pick(ws))
   useEffect(() => { sync.focused = focused.current; if (sync.server(server)) setDraft(JSON.parse(server)) }, [server, sync])
 
+  const autosave = useChange('offering')
   const save = useDebounced((p: { d: Draft; seq: number }) => {
-    change.mutate(() => api.PUT('/api/offering', { body: { ...p.d, instructors: ws.instructors } }),
+    autosave.mutate(() => api.PUT('/api/offering', { body: { ...p.d, instructors: ws.instructors } }),
       { onSettled: () => sync.saved(p.seq) })
   })
   const update = (d: Draft) => { setDraft(d); save({ d, seq: sync.edit(JSON.stringify(d)) }) }
@@ -72,8 +73,8 @@ export function OfferingPanel({ ws }: { ws: Workspace }) {
           <button className="btn-primary" onClick={() => { update({ ...draft, courses: [...draft.courses, newCourse(draft.courses.length + 1, draft.slot_kinds)] }); setEditing(draft.courses.length) }}>+ Course</button>
         </div>
       </div>
-      {change.isError && <div className="border-b border-line bg-[#fff4f4] px-3 py-1 text-brand">{change.error.message}</div>}
-      {change.isPending && <div className="border-b border-line px-3 py-1 text-muted">Working…</div>}
+      {(change.error ?? autosave.error) && <div className="border-b border-line bg-[#fff4f4] px-3 py-1 text-brand">{(change.error ?? autosave.error)?.message}</div>}
+      {(change.isPending || autosave.isPending) && <div className="border-b border-line px-3 py-1 text-muted">Working…</div>}
       <div className="flex items-center gap-2 border-b border-line px-3 py-2">
         <label className="text-muted" htmlFor="term">Term</label>
         <input id="term" className="field flex-1" placeholder="e.g. Fall 2027-28" value={draft.term_name}

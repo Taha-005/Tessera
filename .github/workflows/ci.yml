@@ -1,11 +1,11 @@
-# CI: runs on every pull request to main and every push to main. Needs no secrets.
+# CI: runs on every pull request to main or to a feat/* branch (stacked PRs), and every push to main. Needs no secrets.
 # The two job names, `backend` and `frontend`, are the required checks for branch protection (TESS-10):
 # keep them. Both jobs test the prototype in prototype/tessera_core/.
 name: CI
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, 'feat/**']
   push:
     branches: [main]
 
@@ -37,9 +37,10 @@ jobs:
       - name: Tests
         run: python -m pytest -q tests
 
-      # TODO: once db/ is on main (PR "Database: reference data, ..."), add:
-      #   - name: Migrations on a fresh database
-      #     run: alembic -c db/alembic.ini upgrade head
+      - name: Migrations on a fresh database
+        run: |
+          alembic -c db/alembic.ini upgrade head
+          alembic -c db/alembic.ini check
 
       - name: Files under data/raw are still git-ignored
         working-directory: .

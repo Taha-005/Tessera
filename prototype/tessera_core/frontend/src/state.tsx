@@ -1,7 +1,36 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { api, errorText, type Workspace } from './api/client'
 import { DraftSync } from './draft'
+import { SaveQueue, WorkspaceSync } from './sync'
+
+// ------------------------------------------------------------------ the term's version (stale saves are refused)
+
+/** This tab: which term and version it shows; sent with every request, updated from every answer. */
+export const sync = new WorkspaceSync()
+const autosaves = new SaveQueue()
+
+api.use({
+  onRequest({ request }) {
+    for (const [k, v] of Object.entries(sync.headers())) request.headers.set(k, v)
+    return request
+  },
+  async onResponse({ response }) {
+    if (response.ok) {
+      const v = response.headers.get('X-Workspace-Version')
+      sync.seen(response.headers.get('X-Workspace-Term'), v === null ? null : Number(v))
+    } else if (response.status === 409) {
+      const body = await response.clone().json().catch(() => ({})) as { detail?: unknown }
+      if (typeof body.detail === 'string' && /reload/i.test(body.detail)) sync.markStale(body.detail)
+    }
+    return response
+  },
+})
+
+/** Why this page must be reloaded (another window changed the term), or null. */
+export function useStale(): string | null {
+  return useSyncExternalStore((f) => sync.subscribe(f), () => sync.stale)
+}
 
 /** The one workspace, loaded from the backend and replaced by every change's answer. */
 export function useWorkspace() {
@@ -27,12 +56,14 @@ export function useStatus() {
 
 type Call = () => Promise<{ data?: Workspace; error?: unknown }>
 
-/** Runs one API change; the answer (the new workspace) replaces the cached one. */
-export function useChange() {
+/** Runs one API change; the answer (the new workspace) replaces the cached one.
+ *  With `autosave` (a key such as 'notes'): the change waits for the save in flight, and only the latest
+ *  pending change of that key is sent (used by the boxes that save while typing). */
+export function useChange(autosave?: string) {
   const qc = useQueryClient()
   const m = useMutation({
     mutationFn: async (call: Call) => {
-      const { data, error } = await call()
+      const { data, error } = await (autosave ? autosaves.run(autosave, call) : call())
       if (!data) throw new Error(errorText(error))
       return data
     },
