@@ -217,6 +217,17 @@ def test_current_term_switch_keeps_each_terms_entry_apart():
     assert c.put("/api/db/terms/current", json={"term_id": "209910"}).status_code == 404
 
 
+def test_new_term_is_created_once_and_bad_input_is_refused():
+    c = app_client()
+    r = c.post("/api/db/terms", json={"season": "spring", "academic_year": "2027-28"})
+    assert r.status_code == 200 and r.json()["id"] == "202820"
+    again = c.post("/api/db/terms", json={"season": "spring", "academic_year": "2027-28"})
+    assert again.status_code == 422 and "already exists" in again.json()["detail"]
+    assert c.post("/api/db/terms", json={"season": "winter", "academic_year": "2027-28"}).status_code == 422
+    assert c.post("/api/db/terms", json={"season": "fall", "academic_year": "27-28"}).status_code == 422
+    assert [t["id"] for t in c.get("/api/db/terms").json()].count("202820") == 1
+
+
 def test_term_cannot_switch_while_solving():
     c = app_client()
     c.app.state.store.current()
