@@ -64,7 +64,7 @@ def main() -> int:
     for f in files:
         d = json.loads(f.read_text(encoding="utf-8"))
         dept[d["term"]] = d["department"]
-        meta[f.name] = {"commit": d["commit"], "inputs": d["inputs"], "fixes": [d["fix_applied_to_both"]] +
+        meta[f.name] = {"commit": d["commit"], "machine": d.get("machine"), "inputs": d["inputs"], "fixes": [d["fix_applied_to_both"]] +
                         ([d["fix_full_task_only"]] if d.get("freed_parts") else [])}
         for r in d["runs"]:
             (limits if f.stem.endswith("limits") else terms[(d["term"], r["task"], r["mode"])]).append(r)
@@ -127,11 +127,14 @@ def main() -> int:
           "5 of its labs run 16:00-18:45. No double booking or cohort-required clash. See docs/error-analysis.md (E3).",
           "- **Fixes applied by a person** (recorded in each file): "
           + "; ".join(sorted({x for m in meta.values() for x in m["fixes"]})), "",
-          "## Provenance", "", "| File | Commit | Inputs (name: sha256 prefix) |", "|---|---|---|"]
+          "## Provenance", "", "| File | Commit | Machine | Inputs (name: sha256 prefix) |", "|---|---|---|---|"]
     for name, m in meta.items():
         ins = "; ".join(f"{k}: {v[0]} {v[1]}" for k, v in m["inputs"].items() if isinstance(v, list) and len(v) == 2
                         and isinstance(v[1], str) and len(v[1]) == 16)
-        L.append(f"| `{name}` | {m['commit']} | {ins} |")
+        mc = m["machine"]
+        mtext = (f"{mc['processor']}, {mc['cores']} cores, {mc['solver_threads']} solver threads, {mc['system']}"
+                 if mc else "not recorded")
+        L.append(f"| `{name}` | {m['commit']} | {mtext} | {ins} |")
     OUT.write_text("\n".join(L) + "\n", encoding="utf-8")
     print(OUT)
     return 0

@@ -41,12 +41,12 @@ These terms were held out of the history baseline but used during development (s
 
 ## Provenance
 
-| File | Commit | Inputs (name: sha256 prefix) |
-|---|---|---|
-| `fall-full-students.json` | da6eb29+uncommitted | target: eece_fall_2026-27.csv 601f47ccb6e44220; previous: eece_fall_2025-26.csv 22462e1cc748c488; workbook: 60541728-Scheduling_202720sent_to_team_1.12.26.xlsx 3e6de00a3750e27a; baseline: card_baseline.json eead923c1a2db961 |
-| `fall-times-students.json` | da6eb29+uncommitted | target: eece_fall_2026-27.csv 601f47ccb6e44220; previous: eece_fall_2025-26.csv 22462e1cc748c488; workbook: 60541728-Scheduling_202720sent_to_team_1.12.26.xlsx 3e6de00a3750e27a; baseline: card_baseline.json eead923c1a2db961 |
-| `fall-times-students_profs.json` | da6eb29+uncommitted | target: eece_fall_2026-27.csv 601f47ccb6e44220; previous: eece_fall_2025-26.csv 22462e1cc748c488; workbook: 60541728-Scheduling_202720sent_to_team_1.12.26.xlsx 3e6de00a3750e27a; baseline: card_baseline.json eead923c1a2db961 |
-| `spring-full-students.json` | da6eb29+uncommitted | target: eece_spring_2026-27.csv 3a575b139670a52d; previous: eece_spring_2025-26.csv 4d926c6cf38105cd; workbook: 60541728-Scheduling_202720sent_to_team_1.12.26.xlsx 3e6de00a3750e27a; baseline: card_baseline.json eead923c1a2db961 |
-| `spring-limits.json` | da6eb29+uncommitted | target: eece_spring_2026-27.csv 3a575b139670a52d; previous: eece_spring_2025-26.csv 4d926c6cf38105cd; workbook: 60541728-Scheduling_202720sent_to_team_1.12.26.xlsx 3e6de00a3750e27a; baseline: card_baseline.json eead923c1a2db961 |
-| `spring-times-students.json` | da6eb29+uncommitted | target: eece_spring_2026-27.csv 3a575b139670a52d; previous: eece_spring_2025-26.csv 4d926c6cf38105cd; workbook: 60541728-Scheduling_202720sent_to_team_1.12.26.xlsx 3e6de00a3750e27a; baseline: card_baseline.json eead923c1a2db961 |
-| `spring-times-students_profs.json` | da6eb29+uncommitted | target: eece_spring_2026-27.csv 3a575b139670a52d; previous: eece_spring_2025-26.csv 4d926c6cf38105cd; workbook: 60541728-Scheduling_202720sent_to_team_1.12.26.xlsx 3e6de00a3750e27a; baseline: card_baseline.json eead923c1a2db961 |
+| File | Commit | Machine | Inputs (name: sha256 prefix) |
+|---|---|---|---|
+| `fall-full-students.json` | da6eb29+uncommitted | not recorded | target: eece_fall_2026-27.csv 601f47ccb6e44220; previous: eece_fall_2025-26.csv 22462e1cc748c488; workbook: 60541728-Scheduling_202720sent_to_team_1.12.26.xlsx 3e6de00a3750e27a; baseline: card_baseline.json eead923c1a2db961 |
+| `fall-times-students.json` | da6eb29+uncommitted | not recorded | target: eece_fall_2026-27.csv 601f47ccb6e44220; previous: eece_fall_2025-26.csv 22462e1cc748c488; workbook: 60541728-Scheduling_202720sent_to_team_1.12.26.xlsx 3e6de00a3750e27a; baseline: card_baseline.json eead923c1a2db961 |
+| `fall-times-students_profs.json` | da6eb29+uncommitted | not recorded | target: eece_fall_2026-27.csv 601f47ccb6e44220; previous: eece_fall_2025-26.csv 22462e1cc748c488; workbook: 60541728-Scheduling_202720sent_to_team_1.12.26.xlsx 3e6de00a3750e27a; baseline: card_baseline.json eead923c1a2db961 |
+| `spring-full-students.json` | da6eb29+uncommitted | not recorded | target: eece_spring_2026-27.csv 3a575b139670a52d; previous: eece_spring_2025-26.csv 4d926c6cf38105cd; workbook: 60541728-Scheduling_202720sent_to_team_1.12.26.xlsx 3e6de00a3750e27a; baseline: card_baseline.json eead923c1a2db961 |
+| `spring-limits.json` | da6eb29+uncommitted | not recorded | target: eece_spring_2026-27.csv 3a575b139670a52d; previous: eece_spring_2025-26.csv 4d926c6cf38105cd; workbook: 60541728-Scheduling_202720sent_to_team_1.12.26.xlsx 3e6de00a3750e27a; baseline: card_baseline.json eead923c1a2db961 |
+| `spring-times-students.json` | da6eb29+uncommitted | not recorded | target: eece_spring_2026-27.csv 3a575b139670a52d; previous: eece_spring_2025-26.csv 4d926c6cf38105cd; workbook: 60541728-Scheduling_202720sent_to_team_1.12.26.xlsx 3e6de00a3750e27a; baseline: card_baseline.json eead923c1a2db961 |
+| `spring-times-students_profs.json` | da6eb29+uncommitted | not recorded | target: eece_spring_2026-27.csv 3a575b139670a52d; previous: eece_spring_2025-26.csv 4d926c6cf38105cd; workbook: 60541728-Scheduling_202720sent_to_team_1.12.26.xlsx 3e6de00a3750e27a; baseline: card_baseline.json eead923c1a2db961 |

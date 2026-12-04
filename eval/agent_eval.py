@@ -23,7 +23,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from harness import APP, commit  # noqa: E402  (puts the app on the path)
+from harness import APP, commit, machine  # noqa: E402  (puts the app on the path)
 
 os.environ.setdefault("TESSERA_DB", str(Path(tempfile.mkdtemp()) / "agent_eval.db"))
 os.environ.setdefault("TESSERA_FILES", str(Path(tempfile.mkdtemp())))
@@ -200,7 +200,7 @@ def main(argv=None) -> int:
     cases = json.loads(a.cases.read_text(encoding="utf-8"))
     parser = run_parser(cases)
     import hashlib
-    report = {"commit": commit(), "cases_file": a.cases.name,
+    report = {"commit": commit(), "machine": machine(), "cases_file": a.cases.name,
               "parser_sha256": hashlib.sha256((HERE / "simple_parser.py").read_bytes()).hexdigest()[:16],
               "command": "python eval/agent_eval.py " +
               " ".join(argv if argv is not None else sys.argv[1:]),

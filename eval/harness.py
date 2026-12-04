@@ -17,6 +17,7 @@ Real data is read from paths given on the command line; nothing real is stored i
 from __future__ import annotations
 
 import copy
+import re
 import csv
 import sys
 import time
@@ -313,6 +314,21 @@ def sha(path: Path | None) -> str | None:
     return hashlib.sha256(path.read_bytes()).hexdigest()[:16] if path else None
 
 
+def machine() -> dict:
+    """The conditions every timing was measured under: system, processor, cores, Python, the solver's threads."""
+    import os
+    import platform
+    cpu = platform.processor() or ""
+    try:  # Linux names the processor in /proc/cpuinfo; platform.processor() is often empty there
+        cpu = next((l.split(":", 1)[1].strip() for l in open("/proc/cpuinfo") if l.startswith("model name")), cpu)
+    except OSError:
+        pass
+    m = re.search(r"num_workers\s*=\s*(\d+)", (APP / "core" / "solve.py").read_text(encoding="utf-8"))
+    return {"system": f"{platform.system()} {platform.release()}", "processor": cpu or "unknown",
+            "cores": os.cpu_count(), "python": platform.python_version(),
+            "solver_threads": int(m.group(1)) if m else None}
+
+
 def commit() -> str:
     import subprocess
     try:
@@ -381,7 +397,7 @@ def evaluate(a) -> dict:
                     print(f"{task:5} {mode:14} limit={limit:<5} seed={seed} {s['status']:17} {secs:7.1f}s "
                           f"overlaps={s.get('overlapping_section_pairs')} prefs={s.get('preferences_met')}/"
                           f"{s.get('preferences')}", flush=True)
-    return {"term": a.term_label, "season": a.season, "commit": commit(), "final": a.final,
+    return {"term": a.term_label, "season": a.season, "commit": commit(), "final": a.final, "machine": machine(),
             "inputs": {"target": [a.target.name, sha(a.target)], "previous": [a.previous.name, sha(a.previous)],
                        "workbook": [a.workbook.name, sha(a.workbook)],
                        "baseline": [a.baseline.name, sha(a.baseline)] if a.baseline else None,

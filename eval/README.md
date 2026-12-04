@@ -66,6 +66,21 @@ three seeds, at a 120 s time limit. A separate run varies the time limit (15, 30
    16:00-18:45, which breaks the same default. Tessera reports the default as the whole conflict; the fix gives
    that lab its usual start times back, as a person would on the Courses tab.
 
+## Operating constraints
+
+Tessera runs on a staff member's laptop, used by people who have other work. What limits it, and how each limit is
+measured:
+
+| Constraint | Why it matters | Measured by | Where |
+|---|---|---|---|
+| **Re-solve time** | After each round of professor answers, staff solve again and wait; the process runs 2-3 months with several rounds | Seconds per solve; result quality at time limits from 15 to 240 s | `reports/evaluation-results.md` (time-limit table) |
+| **AI cost** | Every note reading is a paid call to the AI provider, and a term has many notes and re-readings | Cost per correctly read note, with wrong readings and failed calls included | `reports/agent-eval*.json`, after the AI run |
+| **AI latency and reliability** | Staff wait for each reading; the provider can be slow or down | Seconds per reading, failed calls and retries; the app keeps working without the AI | Same files; failure matrix F2, F3 |
+| **One machine** | No server: timings depend on the laptop | System, processor, cores and solver threads, recorded in every results file | Provenance table of each results report |
+
+Every results file also records the commit, the seeds, the time limits and a fingerprint of each input. The runs of
+2026-12-04 did not yet record the machine; later runs do, and timing runs are made on a team laptop.
+
 ## Fair comparison: what differs between Tessera and the department
 
 | Difference | Favours | How it is handled |
