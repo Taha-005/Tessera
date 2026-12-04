@@ -282,7 +282,10 @@ function TimeLimit({ ws }: { ws: Workspace }) {
       <select
         className="field"
         value={ws.settings.time_limit}
-        onChange={(e) => change.mutate(() => api.PUT('/api/settings', { body: { time_limit: Number(e.target.value), solve_mode: ws.settings.solve_mode } }))}
+        onChange={(e) => {
+          const time_limit = Number(e.target.value)  // read now: by the time the save runs, React has reset the select
+          change.mutate(() => api.PUT('/api/settings', { body: { time_limit, solve_mode: ws.settings.solve_mode } }))
+        }}
       >
         {[60, 120, 300, 600, 1200].map((s) => <option key={s} value={s}>{s / 60} min</option>)}
       </select>
