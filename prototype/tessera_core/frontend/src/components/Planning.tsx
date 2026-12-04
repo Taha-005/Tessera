@@ -234,9 +234,9 @@ export function SeatsTable({ ws }: { ws: Workspace }) {
               <td className="px-2 py-1 whitespace-nowrap">
                 <button className="btn mr-1" aria-expanded={showOver} onClick={() => setOverOpen((s) => { const n = new Set(s); if (n.has(c.id)) n.delete(c.id); else n.add(c.id); return n })}>Override</button>
                 <button className="btn mr-1" onClick={() => setSummary(c.id)}>Summary</button>
-                {r.students > 0 && !need.missing && !done &&
+                {(r.students > 0 || hasOver) && !need.missing && !done &&
                 <button className="btn" onClick={() => change.mutate(() => api.POST('/api/planning/apply', { body: { course_ids: [c.id] } }))}>Apply</button>}
-                {done && r.students > 0 && <span className="text-[#1d6b2f]" title="now matches needed">✓</span>}</td>
+                {done && (r.students > 0 || hasOver) && <span className="text-[#1d6b2f]" title="now matches needed">✓</span>}</td>
             </tr>
           )
         })}</tbody>

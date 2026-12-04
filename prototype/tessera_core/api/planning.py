@@ -79,7 +79,8 @@ def capped_note(ws: dict, c: dict) -> list[str]:
 
 
 def apply_counts(ws: dict, ids: list[str] | None = None) -> list[str]:
-    """Rebuild courses to the needed counts. Courses no cohort or department takes are left alone."""
+    """Rebuild courses to the needed counts. Courses no cohort or department takes are left alone, unless the
+    department set its own counts (an override)."""
     changed = []
     plan = ws.get("planning") or P.empty_plan()
     for i, c in enumerate(ws["courses"]):
@@ -87,7 +88,7 @@ def apply_counts(ws: dict, ids: list[str] | None = None) -> list[str]:
             continue
         n = P.effective_students(plan, c)
         want = P.counts(with_student_caps(ws, c), n)
-        if not n or "missing" in want or want == P.current(c):
+        if (not n and not any((c.get("plan_override") or {}).values())) or "missing" in want or want == P.current(c):
             continue
         ws["courses"][i] = P.rebuild(c, want)
         changed.append(c["id"])
