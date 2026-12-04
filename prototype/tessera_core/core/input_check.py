@@ -26,11 +26,13 @@ SCHEMAS: dict[str, dict[str, bool]] = {
     "teach_count": {"instructor_id": True, "course_id": True, "exact": False, "max": False},  # sections
     "max_parallel": {"course_id": True, "max": True},
     # sections of a part per slot / day / start: min and/or max, each a number or a formula (core/formula.py)
-    "count": {"course_id": True, "part": True, "per": True, "min": False, "max": False, "days": False},
+    "count": {"course_id": False, "part": True, "per": True, "min": False, "max": False, "days": False},
     # a part may start only at these times on these days (the course's allowed-starts setting, per rule)
     "allowed_starts": {"course_id": True, "part": True, "days": True, "starts": True},
     # soft goal: the part's sections spread evenly over its allowed days and start times
-    "spread": {"course_id": True, "part": True},  # rooms: at most max meetings of the course at once
+    "spread": {"course_id": True, "part": True},
+    # parallel blocks: each distinct time a course's part uses costs the weight (soft only; no course = all)
+    "few_blocks": {"course_id": False, "part": True},  # rooms: at most max meetings of the course at once
     "max_load": {"instructor_id": True, "max": True},  # taught meetings (shared lecture = 1, TA parts = 0)
     "instructor_blocked": {"instructor_id": True, "days": True, "start": True, "end": True},
     # available slots: every meeting the person teaches fits entirely inside ONE of the windows
@@ -43,7 +45,7 @@ SCHEMAS: dict[str, dict[str, bool]] = {
     # MWF / TR balance of lectures across the department: the bigger side at most max_share %
     "day_balance": {"max_share": True},
 }
-SOFT_ONLY = {"cohort_overlap", "fulltime_first", "day_balance", "spread"}
+SOFT_ONLY = {"cohort_overlap", "fulltime_first", "day_balance", "spread", "few_blocks"}
 HARD_ONLY = {"no_clash_group", "clash_exception", "teach_count", "max_load", "fixed_section", "allowed_starts"}
 NO_CLASH_MODES = {"every_section", "at_least_one"}
 
@@ -151,6 +153,10 @@ def _check_components(c: dict, kinds: dict, instructors: set[str]) -> list[str]:
 def _check_part(p: dict, raw_term: dict, where: str, errors: list[str]) -> None:
     """allowed_starts / spread: a real part of the course; allowed_starts: days and starts the part's format has."""
     from core.term import components
+    if not p.get("course_id"):  # every course with that part (none this term: applies to nothing)
+        if not isinstance(p.get("part"), str) or not p["part"]:
+            errors.append(f"{where}: part must be a part name such as \"lecture\"")
+        return
     course = next((c for c in raw_term["courses"] if c["id"] == p.get("course_id")), None)
     if course is None:
         return  # "unknown course" is reported by the common check
@@ -269,7 +275,7 @@ def check_constraints(constraints: list[dict], raw_term: dict) -> list[str]:
             errors.append(f"{where}: max_share must be a whole number from 50 to 100")
         if "below_number" in p and not (isinstance(p["below_number"], int) and p["below_number"] > 0):
             errors.append(f"{where}: below_number must be a whole number, e.g. 500")
-        if t in ("allowed_starts", "spread", "count"):
+        if t in ("allowed_starts", "spread", "count", "few_blocks"):
             _check_part(p, raw_term, where, errors)
         if t == "count":
             from core.formula import check as formula_problem

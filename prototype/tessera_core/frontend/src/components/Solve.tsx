@@ -42,14 +42,14 @@ export function SolvePanel({ ws, timetable }: { ws: Workspace; timetable: React.
         <span>Timetable</span>
         <span className="flex items-center gap-2">
           <button className="btn-primary" disabled={busy || compare.isPending || ws.courses.length === 0} onClick={() => compare.mutate(() => api.POST('/api/solve/compare' as never))}
-            title="Runs A (students first: overlaps, then preferences with what is left) and B (professors first: every professor preference must hold, then overlaps) side by side. Both stay drafts until you press Use.">
+            title="Runs A (students first: conflicts, then preferences with what is left) and B (professors first: every professor preference must hold, then conflicts) side by side. Both stay drafts until you press Use.">
             {compare.isPending ? solving : 'Solve'}
           </button>
         </span>
       </div>
       <CompareTable ws={ws} />
       <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-1.5 text-[11px] text-muted">
-        <span>Uses the {ws.rules.filter((r) => r.status === 'approved').length} approved rules. A · Students first: fewest overlaps, then preferences with what is left. B · Professors first: every professor preference holds, then fewest overlaps.</span>
+        <span>Uses the {ws.rules.filter((r) => r.status === 'approved').length} approved rules. A · Students first: fewest conflicts, then preferences with what is left. B · Professors first: every professor preference holds, then fewest conflicts.</span>
         {pending > 0 && <span className="text-[#8a6d00]">{pending} proposed rules are not used until you approve them.</span>}
         {ws.relaxed.map((id) => (
           <span key={id} className="rounded-[2px] border border-link/40 bg-[#e8f2fb] px-1 text-link">
@@ -59,7 +59,7 @@ export function SolvePanel({ ws, timetable }: { ws: Workspace; timetable: React.
       </div>
       {(solve.isError || fix.isError || compare.isError) && <Banner>{(solve.error ?? fix.error ?? compare.error)?.message}</Banner>}
       <div className="min-h-0 flex-1 overflow-auto">
-        {compare.isPending ? <Waiting>{solving}. A: fewest overlaps first. B: every professor preference holds, then fewest overlaps.</Waiting>
+        {compare.isPending ? <Waiting>{solving}. A: fewest conflicts first. B: every professor preference holds, then fewest conflicts.</Waiting>
           : busy ? <Waiting>Solving… this can take up to {ws.settings.time_limit} s. If it is impossible, finding the smallest set of clashing rules takes a little longer.</Waiting>
           : !res ? <>{<ShowSwitch ws={ws} />}<Waiting>Nothing solved yet. Approve your rules, then press <b>Solve</b>.</Waiting></>
           : res.status === 'INVALID_INPUT' ? <Banner>Fix these first:<ul className="m-0 pl-4">{res.errors?.map((e) => <li key={e}>{e}</li>)}</ul></Banner>
@@ -211,7 +211,7 @@ function ShowSwitch({ ws }: { ws: Workspace }) {
   )
 }
 
-/** "A: 0 overlaps, 100% preferences · B: 6 overlaps, 100% preferences — respecting all preferences costs 6 overlaps" */
+/** "A: 0 conflicts, 100% preferences · B: 6 conflicts, 100% preferences — respecting all preferences costs 6 conflicts" */
 function line(cmp: Compare) {
   const { a, b } = cmp.summary
   const pct = (x: Summary) => (x.preferences_met_pct == null ? 'no professor preferences' : `${x.preferences_met_pct}% preferences`)
@@ -220,14 +220,14 @@ function line(cmp: Compare) {
   const bb = (cmp as unknown as { b?: { status?: string; clashes?: unknown[] } }).b
   if (bb?.status === 'PREFERENCES_CLASH') {
     const n = bb.clashes?.length ?? 0
-    return `A: ${oa} overlaps, ${pa} · B: the professor preferences cannot all hold (${n} ${n === 1 ? 'clash' : 'clashes'}): switch to B to see which`
+    return `A: ${oa} conflicts, ${pa} · B: the professor preferences cannot all hold (${n} ${n === 1 ? 'clash' : 'clashes'}): switch to B to see which`
   }
   const ob = total(b.overlaps)
-  const head = `A: ${oa} overlaps, ${pa} · B: ${ob} overlaps, ${pct(b)}`
+  const head = `A: ${oa} conflicts, ${pa} · B: ${ob} conflicts, ${pct(b)}`
   // A cost only exists when B holds a professor preference that A broke; otherwise B is A's problem again.
   if (!b.preferences || !(a.preferences_unmet ?? []).length) return `${head} — same problem as A: no extra professor preferences approved`
   const cost = ob - oa
-  return `${head} — respecting all preferences costs ${Math.max(0, cost)} overlap${cost === 1 ? '' : 's'}`
+  return `${head} — respecting all preferences costs ${Math.max(0, cost)} conflict${cost === 1 ? '' : 's'}`
 }
 
 /** One summary line; the full table on click. */
@@ -241,8 +241,8 @@ function CompareTable({ ws }: { ws: Workspace }) {
     return hit.length ? `${hit.map(([k, v]) => `${k}: ${v}`).join(', ')}${hit.length < Object.keys(o ?? {}).length ? '; the rest 0' : ''}` : 'all 0'
   }
   const rows: [string, (s: Summary) => React.ReactNode][] = [
-    ['Cohort overlaps (total)', (s) => total(s.overlaps)],
-    ['Overlaps per cohort', (s) => perCohort(s.overlaps)],
+    ['Cohort conflicts (total)', (s) => total(s.overlaps)],
+    ['Conflicts per cohort', (s) => perCohort(s.overlaps)],
     ['Preferences met', (s) => s.preferences_met_pct == null ? 'no preference goals' : `${s.preferences_met_pct}% (${s.preferences_met} of ${s.preferences})`],
     ['Full-time / part-time classes', (s) => `${s.taught_meetings?.['Full-time'] ?? 0} / ${s.taught_meetings?.['Part-time'] ?? 0}${s.taught_meetings?.unknown ? ` (+${s.taught_meetings.unknown} unknown)` : ''}`],
     ['MWF / TR lectures', (s) => `${s.mwf_tr?.MWF ?? 0} / ${s.mwf_tr?.TR ?? 0}`],

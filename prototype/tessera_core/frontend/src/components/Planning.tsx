@@ -84,7 +84,7 @@ export function PlanningTab({ ws }: { ws: Workspace }) {
 
       {report.length > 0 && <section className="panel p-3">
         <h2 className="m-0 mb-2 text-[15px] font-semibold text-ink">Cohort check (last solve)</h2>
-        <table aria-label="Cohort check"><thead><tr className="text-left text-muted"><th className="px-2">Cohort</th><th className="px-2">Courses (sections)</th><th className="px-2">Clash-free combinations</th><th className="px-2">Overlaps (expected students hit)</th></tr></thead>
+        <table aria-label="Cohort check"><thead><tr className="text-left text-muted"><th className="px-2">Cohort</th><th className="px-2">Courses (sections)</th><th className="px-2">Clash-free combinations</th><th className="px-2">Conflicts (expected students hit)</th></tr></thead>
           <tbody>{report.map((r) => (
             <tr key={r.cohort} className="border-t border-line"><td className="px-2 font-semibold">{r.cohort}</td>
               <td className="px-2">{r.courses.map((c) => `${c} (${r.sections[c]})`).join(', ')}</td>

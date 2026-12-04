@@ -58,6 +58,10 @@ def describe(c: dict) -> str:
                 f"(preference, weight {c.get('weight')})")
     if t == "count":
         return count_text(c)
+    if t == "few_blocks":
+        who = f"{p['course_id']}'s" if p.get("course_id") else "each course's"
+        return (f"group {who} {p['part']} sections into few parallel time blocks "
+                f"(each extra time costs {c.get('weight')})")
     if t == "max_parallel":
         soft = "" if c.get("hard", True) else f" (preference, weight {c.get('weight')})"
         if p["max"] == "auto":
@@ -95,7 +99,7 @@ def count_text(c: dict) -> str:
         n = f"{lo}" if lo == hi else f"{lo} to {hi}"
     else:
         n = f"at least {lo}" if lo is not None else f"at most {hi}"
-    out = f"{n} sections of {p['course_id']} {p['part']} per {where}"
+    out = f"{n} sections of {p.get('course_id') or 'each course'} {p['part']} per {where}"
     if r:
         e = r["env"]
         out += f" ({e['sections']} sections, {e['slots']} slots"

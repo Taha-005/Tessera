@@ -123,7 +123,7 @@ def test_fixed_slot_lab_still_counts_and_take_together_needs_one_free_lab_sectio
 
 
 def test_defaults_seeded_once_not_deletable_and_estimates_flagged(monkeypatch, tmp_path):
-    from api.defaults import seed_defaults, targets, target_checks
+    from api.defaults import DEFAULTS, seed_defaults, targets, target_checks
     from api.workspace import empty
     monkeypatch.delenv("TESSERA_NO_DEFAULTS", raising=False)
     ws = empty()
@@ -132,7 +132,7 @@ def test_defaults_seeded_once_not_deletable_and_estimates_flagged(monkeypatch, t
     ws["courses"] = [{"id": "C 101", "last_year": {"F": 2}, "sections": []}]
     seed_defaults(ws)
     seed_defaults(ws)
-    assert len(ws["rules"]) == 6 and {r["source"] for r in ws["rules"]} == {"department defaults"}
+    assert len(ws["rules"]) == len(DEFAULTS) and {r["source"] for r in ws["rules"]} == {"department defaults"}
     assert targets(ws) == ({"F": 2}, ["F"]) and "estimate" in target_checks(ws)["F"][0]
     ws["cards"]["F"]["target_load"] = 3
     assert targets(ws) == ({"F": 3}, []) and target_checks(ws) == {}

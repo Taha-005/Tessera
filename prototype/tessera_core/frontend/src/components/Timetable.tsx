@@ -101,7 +101,7 @@ type CohortOut = { cohort: string; courses: string[]; sections: string[]; contai
   schedules: { sections: string[]; days: number; minutes_on_campus: number }[]; overlaps: { a: string; b: string; students: number }[] }
 
 /** One cohort: its courses, the most compact clash-free week (from the cohort check, not the solver),
- *  how many clash-free combinations exist, and the overlaps that remain. */
+ *  how many clash-free combinations exist, and the conflicts that remain. */
 function CohortWeek({ ws, rows, color }: { ws: Workspace; rows: Row[]; color: (c: string) => string }) {
   const cohorts = Object.keys(((ws.planning as { core_plan?: Record<string, string[]> } | null)?.core_plan) ?? {})
   const [cohort, setCohort] = useState(cohorts[0] ?? '')
@@ -133,8 +133,8 @@ function CohortWeek({ ws, rows, color }: { ws: Workspace; rows: Row[]; color: (c
         </>}
       </div>
       {d && (d.overlaps.length > 0
-        ? <div className="border-b border-line px-3 py-1 text-[11px] text-[#b35c00]">{d.overlaps.length} overlaps remain ({d.overlap_cost} expected students): {d.overlaps.slice(0, 6).map((o) => `${o.a} with ${o.b} (${o.students})`).join(', ')}{d.overlaps.length > 6 ? ', …' : ''}</div>
-        : <div className="border-b border-line px-3 py-1 text-[11px] text-[#1d6b2f]">No overlaps between this cohort's courses.</div>)}
+        ? <div className="border-b border-line px-3 py-1 text-[11px] text-[#b35c00]">{d.overlaps.length} conflicts remain ({d.overlap_cost} expected students): {d.overlaps.slice(0, 6).map((o) => `${o.a} with ${o.b} (${o.students})`).join(', ')}{d.overlaps.length > 6 ? ', …' : ''}</div>
+        : <div className="border-b border-line px-3 py-1 text-[11px] text-[#1d6b2f]">No conflicts between this cohort's courses.</div>)}
       {q.isPending && cohort && <div className="px-3 py-6 text-center text-muted">Building the cohort's week…</div>}
       {d && !pick && <div className="px-3 py-6 text-center text-brand">{must ? `None: no clash-free combination for ${d.cohort} contains ${must}.` : 'No clash-free combination for this cohort.'}</div>}
       {pick && <Week rows={mine} color={color} />}

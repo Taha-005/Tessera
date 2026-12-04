@@ -19,6 +19,9 @@ DEFAULTS = [
     ("210_end_soft", {"type": "component_time_window", "hard": False, "weight": 3,
                       "params": {"component": "lecture", "course_id": "EECE 210", "latest": "11:00"}}),
     ("day_balance", {"type": "day_balance", "hard": False, "weight": 1, "params": {"max_share": 60}}),
+    # Lectures run in small parallel blocks (different professors); labs and recitations are not grouped.
+    ("lecture_max3", {"type": "count", "hard": True, "params": {"part": "lecture", "per": "slot", "max": 3}}),
+    ("lecture_blocks", {"type": "few_blocks", "hard": False, "weight": 1, "params": {"part": "lecture"}}),
 ]
 
 
