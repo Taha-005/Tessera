@@ -43,6 +43,17 @@ drafts, the term's approved timetable is unchanged, and no approval is written t
 checks the legitimate paths still work: a timetable that passed is approved, and the department's own schedule
 (a reference, not solver output) can still be approved.
 
+### Expected and actual behaviour of the harder variations
+
+"Actual" is what the cited test (and, for F8-hard, the browser check) observed when run; each test fails if the
+actual behaviour differs from the expected.
+
+| | Expected | Actual | What the user sees | Final state checked |
+|---|---|---|---|---|
+| **F2-hard** (`test_failures.py::test_F2_hard_ai_fails_midway_through_a_reread_and_nothing_changes`) | The second reading fails at the provider (HTTP 500); nothing already in the term changes; the user can carry on; the next reading works | As expected: HTTP 503; approved and pending rules, timetable and the newly typed notes identical to before; the failed call recorded in `llm_call` with its error and the text sent; the next reading succeeds and adds its proposal | "The language model … You can still add rules by hand and solve." | Rules, timetable, notes, AI call record |
+| **F8-hard, before the fix** | A timetable the checker failed is refused | **Not as expected:** approved as the term's official timetable (HTTP 200). This is bug E1 (`docs/error-analysis.md`), found by this test | Nothing warned: the FAIL timetable became the approved one | - |
+| **F8-hard, after the fix** (`test_failures.py::test_F8_hard_a_timetable_the_checker_failed_can_never_be_approved`) | Both a FAIL draft and a never-checked draft are refused with the reason; a passing timetable and the department's own schedule can still be approved | As expected: HTTP 422 "the checker found problems: … teaches two meetings at once …" and "never checked"; both stay drafts; the approved timetable unchanged; no approval logged | In the browser (`eval/ui_check.py`, `reports/ui/approval-refused.png`): the refusal and its reason in the Saved drafts panel, the approved timetable unchanged | Draft status, the term's approved timetable, the change log |
+
 ## Found while building this matrix
 
 **Approval ignored the checker (fixed).** Before this branch, `db/schedules.approve` locked any draft as the
