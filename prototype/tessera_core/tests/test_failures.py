@@ -89,7 +89,6 @@ def test_F2_hard_ai_fails_midway_through_a_reread_and_nothing_changes(client, sc
         calls = s.scalars(select(LlmCall).order_by(LlmCall.id)).all()
     assert [x.ok for x in calls] == [True, False] and "HTTP 500" in calls[-1].error
     assert "p prefers mornings" in calls[-1].sent_text              # the failed call keeps what was sent
-    # (test ids like "p" are under 3 letters, so they are not masked: see agent/names.py and the threat model)
 
     script.append({"constraints": [c("instructor_days", instructor_id="p", allowed_patterns=["TR"]),
                                    c("instructor_time_window", hard=False, weight=3, instructor_id="p",

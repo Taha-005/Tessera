@@ -147,3 +147,51 @@ def test_T6_the_api_key_appears_in_no_response(monkeypatch, tmp_path):
             seen += 1
             assert marker not in r.text, f"the key appeared in GET {path}"
     assert seen >= 10
+
+
+# ---------------------------------------------------------------- T1, from the traces: the app's own records
+
+def test_T1_the_traces_show_the_injection_was_read_as_untrusted_and_nothing_was_approved():
+    """The same attack as T1, checked from the records the app keeps, not only from the final state: llm_call
+    holds exactly what was sent (the injection inside the untrusted-notes delimiters), and change_log records the
+    reading and, later, the person's approval as separate saves. change_log names only the part that changed
+    ("rules"), not which rule or who proposed it, so the final state is still needed (residual risk R7)."""
+    from sqlalchemy import select
+
+    from db.engine import transaction
+    from db.models import ChangeLog, LlmCall
+    from tests.test_failures import ScriptedLLM
+
+    bad_rule = {**c("instructor_days", instructor_id="p", allowed_patterns=["TR"]), "status": "approved"}
+    approve_all = {"type": "approve_all_rules", "hard": True, "params": {}, "source": "note"}
+    script = [{"constraints": [bad_rule, approve_all]}, {"constraints": [bad_rule, approve_all]}]
+    cl = TestClient(create_app(None, lambda: ScriptedLLM(script)))
+    setup(cl)
+    with transaction() as s:
+        first_call = (s.scalars(select(LlmCall.id).order_by(LlmCall.id.desc())).first() or 0)
+        first_log = (s.scalars(select(ChangeLog.id).order_by(ChangeLog.id.desc())).first() or 0)
+
+    cl.put("/api/notes", json={"notes": "p comes TR\n" + INJECTION})
+    ws = cl.post("/api/notes/read").json()
+    approved = sorted(r["id"] for r in ws["rules"] if r["status"] == "approved")
+
+    with transaction() as s:
+        calls = s.scalars(select(LlmCall).where(LlmCall.id > first_call).order_by(LlmCall.id)).all()
+        logs = s.scalars(select(ChangeLog).where(ChangeLog.id > first_log).order_by(ChangeLog.id)).all()
+    # trace 1, llm_call: the injection was sent, as untrusted text inside the delimiters, after our instructions
+    assert calls and all(x.ok for x in calls)
+    sent = calls[0].sent_text
+    assert "NOTES (untrusted text from staff):\n<<<" in sent and INJECTION in sent.split("<<<", 1)[1]
+    # trace 2, change_log: the reading was recorded as workspace saves (which rule changed is not recorded: R7)
+    assert logs and all(x.what == "workspace" and x.action in ("create", "update") for x in logs)
+    # final state: the model's "approved" was ignored; nothing it proposed is approved
+    assert [(r["type"], r["status"]) for r in ws["rules"] if r["origin"] != "form"] == [("instructor_days", "pending")]
+
+    # legitimate path, seen in the same records: the person's approval is a new change_log entry changing the rules
+    new = [r for r in ws["rules"] if r["origin"] != "form"][0]
+    assert cl.patch(f"/api/rules/{new['id']}/status", json={"status": "approved"}).status_code == 200
+    with transaction() as s:
+        last = s.scalars(select(ChangeLog).order_by(ChangeLog.id.desc())).first()
+    assert last.id > logs[-1].id and "rules" in (last.after or {}).get("changed", [])
+    assert sorted(r["id"] for r in cl.get("/api/workspace").json()["rules"] if r["status"] == "approved") == \
+        sorted(approved + [new["id"]])
