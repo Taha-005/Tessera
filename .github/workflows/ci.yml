@@ -1,5 +1,6 @@
 # CI: runs on every pull request to main and every push to main. Needs no secrets.
-# The two job names, `backend` and `frontend`, are the required checks for branch protection (TESS-10).
+# The two job names, `backend` and `frontend`, are the required checks for branch protection (TESS-10):
+# keep them. Both jobs test the prototype in prototype/tessera_core/.
 name: CI
 
 on:
@@ -16,34 +17,29 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: backend
+        working-directory: prototype/tessera_core
     env:
-      # Dummy values for CI only; nothing here is a real secret.
-      DATABASE_URL: sqlite:///${{ github.workspace }}/ci.db
-      DATA_DIR: ${{ github.workspace }}/data/synthetic
-      JWT_SECRET_KEY: ci-only-not-a-secret
+      # Never real data in CI: the tests use invented data; tests that need data/real/ skip themselves.
+      TESSERA_DB: ${{ github.workspace }}/ci-tessera.db
+      TESSERA_FILES: ${{ github.workspace }}/ci-files
     steps:
       - uses: actions/checkout@v7
 
-      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: actions/setup-python@v6
         with:
-          enable-cache: true
-          cache-dependency-glob: backend/uv.lock
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: prototype/tessera_core/requirements.txt
 
-      - name: Install locked dependencies
-        run: uv sync --locked
-
-      - name: Ruff check
-        run: uv run ruff check
-
-      - name: Ruff format check
-        run: uv run ruff format --check
+      - name: Install pinned dependencies
+        run: pip install -r requirements.txt
 
       - name: Tests
-        run: uv run pytest -v
+        run: python -m pytest -q tests
 
-      - name: Migrations on a fresh database
-        run: uv run alembic upgrade head
+      # TODO: once db/ is on main (PR "Database: reference data, ..."), add:
+      #   - name: Migrations on a fresh database
+      #     run: alembic -c db/alembic.ini upgrade head
 
       - name: Files under data/raw are still git-ignored
         working-directory: .
@@ -56,15 +52,16 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: frontend
+        working-directory: prototype/tessera_core/frontend
     steps:
       - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          # 22, not 20: `npm test` runs .ts files directly (Node 22.18+), and Vite 8 needs Node 20.19+ / 22.12+.
+          node-version: 22
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          cache-dependency-path: prototype/tessera_core/frontend/package-lock.json
 
       - name: Install locked dependencies
         run: npm ci
@@ -74,6 +71,9 @@ jobs:
 
       - name: Typecheck
         run: npm run typecheck
+
+      - name: Tests
+        run: npm test
 
       - name: Build
         run: npm run build
