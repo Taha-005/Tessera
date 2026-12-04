@@ -37,12 +37,14 @@ TERM = {
          "sections": [{"id": f"EECE 311-{i}"} for i in range(1, 3)]},
         {"id": "EECE 321", "pool": ["Sampleton", "Testperson"], "components": [{"kind": "lecture", "name": "lecture", "slot_kinds": ["lecture_MWF", "lecture_TR"]}],
          "sections": [{"id": f"EECE 321-{i}"} for i in range(1, 3)]},
-        {"id": "EECE 321L", "pool": [], "components": [{"kind": "lab", "name": "lab", "slot_kinds": ["day_165min"], "teacher": "ta", "starts": ["14:00"]}],
+        {"id": "EECE 321L", "pool": [], "components": [{"kind": "lab", "name": "lab", "slot_kinds": ["day_165min"], "teacher": "ta", "starts": ["11:00", "14:00"]}],
          "sections": [{"id": f"EECE 321L-{i}"} for i in range(1, 9)]},
         {"id": "EECE 430L", "pool": [], "components": [{"kind": "lab", "name": "lab", "slot_kinds": ["day_165min"], "teacher": "ta"}],
          "sections": [{"id": f"EECE 430L-{i}"} for i in range(1, 4)]},
     ],
 }
+
+# A note may have another right answer that means the same (the general "count" instead of a shortcut).
 
 # note -> expected rules: (type, hard, params that must match)
 CASES = [
@@ -51,6 +53,12 @@ CASES = [
       ("spread", False, {"course_id": "EECE 321L", "part": "lab"})]),
     ("for ece 321L no two sections can be given at the same time as there is only one room to do the lab in",
      [("max_parallel", True, {"course_id": "EECE 321L", "max": 1})]),
+    ("for eece 321L dont put two sections at the same time unless there are more sections than the slots",
+     [("count", True, {"course_id": "EECE 321L", "part": "lab", "per": "slot", "min": "floor(sections/slots)", "max": "ceil(sections/slots)"})]),
+    ("321L: use every lab slot, and only put two sections in the same slot when there are more sections than slots",
+     [("count", True, {"course_id": "EECE 321L", "part": "lab", "per": "slot", "min": "floor(sections/slots)", "max": "ceil(sections/slots)"})]),
+    ("at least 2 sections of 321L on Fridays",
+     [("count", True, {"course_id": "EECE 321L", "part": "lab", "per": "day", "days": "F", "min": 2})]),
     ("Dr Testperson comes TR only", [("instructor_days", True, {"instructor_id": "Testperson", "allowed_patterns": ["TR"]})]),
     ("Sampleton can't teach before 10", [("instructor_time_window", True, {"instructor_id": "Sampleton", "earliest": "10:00"})]),
     ("No lectures after 4 pm", [("component_time_window", True, {"component": "lecture", "latest": "16:00"})]),
@@ -70,6 +78,8 @@ def _same(want, got) -> bool:
         return sorted(map(str, want)) == sorted(map(str, got))
     if isinstance(want, str) and isinstance(got, str) and want.isalpha() and want.isupper():
         return set(want) == set(got)  # day letters in any order
+    if isinstance(want, str) and isinstance(got, str):
+        return want.replace(" ", "") == got.replace(" ", "")  # formulas: spaces don't matter
     return want == got
 
 

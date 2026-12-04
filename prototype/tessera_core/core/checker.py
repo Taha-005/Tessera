@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from itertools import combinations
 
-from core.translate import allowed_starts, below, fits_a_window
+from core.translate import allowed_starts, below, fits_a_window, in_bucket
 
 
 def _hm(s: str) -> int:
@@ -140,6 +140,15 @@ def check(term, constraints: list[dict], tt: dict, who: dict | None = None) -> d
                 if m.course == course and m.name == p["part"] and not allowed_starts(p, m, tt[m.id]):
                     problems.append(f"{cid}: {m.id} at {tt[m.id].label()} is not an allowed start "
                                     f"({p['days']} at {', '.join(p['starts'])})")
+        if t == "count" and c.get("count"):
+            r = c["count"]
+            mine = [m for m in meetings.values() if m.course == course and m.name == p["part"]]
+            for key in r["keys"]:
+                n = sum(1 for m in mine if in_bucket(p["per"], key, tt[m.id]))
+                where = " ".join(map(str, key)) if isinstance(key, list) else key
+                if (r["min"] is not None and n < r["min"]) or (r["max"] is not None and n > r["max"]):
+                    problems.append(f"{cid}: {n} sections of {course} {p['part']} at {where} "
+                                    f"(allowed {r['min'] if r['min'] is not None else 0}-{r['max'] if r['max'] is not None else 'any'})")
         if t == "max_parallel":
             mine = [m.id for m in meetings.values() if m.course == course]
             for d, start in {(d, tt[x].start) for x in mine for d in tt[x].days}:

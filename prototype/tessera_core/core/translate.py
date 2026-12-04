@@ -261,15 +261,108 @@ def apply_max_load(ctx, con: dict) -> None:
     _sum(ctx, terms, const, "<=", p["max"], on)
 
 
+def parallel_capacity(raw: dict, constraints: list[dict], course_id: str) -> tuple[int, int]:
+    """(meetings of the course, distinct time slots they may use once the hard time rules are applied)."""
+    from core.term import load_term
+    term = load_term(with_rule_settings(raw, constraints))
+    rules = [c for c in constraints if c["type"] in TIME_FILTERS and c["type"] not in BY_TEACHER and c.get("hard", True)]
+    mts = [m for m in term.meetings if m.course == course_id]
+    slots = {o for m in mts for o in m.options if all(TIME_FILTERS[c["type"]](c["params"], m, o) for c in rules)}
+    return len(mts), len(slots)
+
+
+def count_buckets(raw: dict, constraints: list[dict], p: dict) -> dict:
+    """A count rule's numbers from the term data: allowed options of the part (after the hard time rules), its
+    buckets (one per slot / day / start) and the formula names sections, slots, days, starts."""
+    from core.term import load_term
+    term = load_term(with_rule_settings(raw, constraints))
+    rules = [c for c in constraints if c["type"] in TIME_FILTERS and c["type"] not in BY_TEACHER and c.get("hard", True)]
+    mts = [m for m in term.meetings if m.course == p["course_id"] and m.name == p["part"]]
+    allowed = sorted({o for m in mts for o in m.options if all(TIME_FILTERS[c["type"]](c["params"], m, o) for c in rules)},
+                     key=lambda o: ("MTWRF".find(o.days[0]), o.start, o.days))
+    days = sorted({d for o in allowed for d in o.days}, key="MTWRF".find)
+    starts = sorted({o.start for o in allowed})
+    env = {"sections": len(mts), "slots": len(allowed), "days": len(days), "starts": len(starts)}
+    if p["per"] == "slot":
+        keys = [[o.days, o.start, o.end] for o in allowed]
+    elif p["per"] == "day":
+        keys = [d for d in days if not p.get("days") or d in p["days"]]
+    else:
+        keys = starts
+    return {"env": env, "keys": keys}
+
+
+def in_bucket(per: str, key, o: TimeOption) -> bool:
+    if per == "slot":
+        return [o.days, o.start, o.end] == list(key)
+    return key in o.days if per == "day" else o.start == key
+
+
+def resolve_count(raw: dict, constraints: list[dict], c: dict) -> dict:
+    """The rule with its formulas evaluated now (min rounds up, max rounds down), under c["count"]."""
+    import math
+
+    from core.formula import evaluate
+    b = count_buckets(raw, constraints, c["params"])
+    lo, hi = c["params"].get("min"), c["params"].get("max")
+    b["min"] = None if lo is None else max(0, math.ceil(evaluate(lo, b["env"]) - 1e-9))
+    b["max"] = None if hi is None else math.floor(evaluate(hi, b["env"]) + 1e-9)
+    return {**c, "count": b}
+
+
+def resolve_auto(raw: dict, constraints: list[dict]) -> list[dict]:
+    """max_parallel "max": "auto" -> ceil(sections / allowed slots), recomputed at every solve (e.g. 13 / 10 -> 2);
+    count rules -> their formulas evaluated from the term data."""
+    out = []
+    for c in constraints:
+        if c["type"] == "count":
+            c = resolve_count(raw, constraints, c)
+        elif c["type"] == "max_parallel" and c["params"].get("max") == "auto":
+            n, k = parallel_capacity(raw, constraints, c["params"]["course_id"])
+            c = {**c, "params": {**c["params"], "max": max(1, -(-n // max(k, 1)))}, "auto": {"sections": n, "slots": k}}
+        out.append(c)
+    return out
+
+
 def apply_max_parallel(ctx, con: dict) -> None:
     """Rooms: at most `max` meetings of the course at overlapping times. Checked at every start point of every
-    option (two intervals overlap iff one starts inside the other), so it holds over the whole week."""
+    option (two intervals overlap iff one starts inside the other), so it holds over the whole week.
+    Soft: each meeting beyond `max` at a point costs the weight."""
     p, on = con["params"], ctx.switch[con["id"]]
     opts = [(m, i, o) for m in ctx.term.meetings if m.course == p["course_id"] for i, o in enumerate(m.options)]
     for d, t in sorted({(d, o.start) for _, _, o in opts for d in o.days}):
         here = [ctx.x[m.id][i] for m, i, o in opts if d in o.days and o.start <= t < o.end]
-        if len(here) > p["max"]:
+        if len(here) <= p["max"]:
+            continue
+        if con.get("hard", True):
             ctx.model.Add(sum(here) <= p["max"]).OnlyEnforceIf(on)
+        else:
+            extra = ctx.model.NewIntVar(0, len(here), f"{con['id']} extra {d} {t}")
+            ctx.model.Add(extra >= sum(here) - p["max"])
+            ctx.penalties.append((con["weight"] * ctx.SOFT_SCALE, extra, con["id"]))
+
+
+def apply_count(ctx, con: dict) -> None:
+    """Sections of a part per slot / day / start between min and max (evaluated by resolve_count). Hard, or soft:
+    each section short of min or over max costs the weight."""
+    p, r, m, on = con["params"], con["count"], ctx.model, ctx.switch[con["id"]]
+    mts = [mt for mt in ctx.term.meetings if mt.course == p["course_id"] and mt.name == p["part"]]
+    for key in r["keys"]:
+        here = [ctx.x[mt.id][i] for mt in mts for i, o in enumerate(mt.options) if in_bucket(p["per"], key, o)]
+        for bound, low in ((r["min"], True), (r["max"], False)):
+            if bound is None:
+                continue
+            if not here:
+                if low and bound > 0 and con.get("hard", True):
+                    m.AddBoolOr([on.Not()])  # impossible while this rule is on
+                continue
+            n = sum(here)
+            if con.get("hard", True):
+                m.Add(n >= bound if low else n <= bound).OnlyEnforceIf(on)
+            else:
+                off = m.NewIntVar(0, len(here) + max(bound, 0), f"{con['id']} {key} {'short' if low else 'over'}")
+                m.Add(off >= (bound - n if low else n - bound))
+                ctx.penalties.append((con["weight"] * ctx.SOFT_SCALE, off, con["id"]))
 
 
 def apply_spread(ctx, con: dict) -> None:
@@ -393,5 +486,5 @@ def apply_day_balance(ctx, con: dict) -> None:
 
 
 GROUPS = {"cohort_overlap": apply_cohort_overlap, "no_clash_group": apply_no_clash_group, "teach_count": apply_teach_count,
-          "max_load": apply_max_load, "max_parallel": apply_max_parallel, "spread": apply_spread, "fixed_section": apply_fixed_section, "fulltime_first": apply_fulltime_first,
+          "max_load": apply_max_load, "max_parallel": apply_max_parallel, "count": apply_count, "spread": apply_spread, "fixed_section": apply_fixed_section, "fulltime_first": apply_fulltime_first,
           "day_balance": apply_day_balance}

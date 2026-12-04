@@ -33,8 +33,19 @@ DOCS: dict[str, tuple[str, str, dict]] = {
                     "x teaches two sections of 310", {"instructor_id": "x", "course_id": "EECE 310", "exact": 2}),
     "max_load": ("classes a person teaches in total (a shared lecture counts once, labs 0)",
                  "x can't teach more than 3 classes", {"instructor_id": "x", "max": 3}),
-    "max_parallel": ("rooms: at most N sections of the course meet at overlapping times",
+    "max_parallel": ("rooms: at most N sections of the course meet at overlapping times. A plain 'one room / no two "
+                     "at the same time' is max 1. Soft (with a weight) for 'try to avoid'. For 'unless there are more sections "
+                     "than slots' use count per slot with min floor(sections/slots) and max ceil(sections/slots) instead: "
+                     "every slot gets used before any slot gets a second section",
                      "321L: only one room, no two sections at the same time", {"course_id": "EECE 321L", "max": 1}),
+    "count": ("the general building block: how many sections of a part per time slot / day / start time. min and "
+              "max are numbers or formulas over sections, slots, days, starts with + - * / floor ceil. Prefer "
+              "composing count over asking. Examples: 'unless there are more sections than slots' -> per slot, min "
+              "\"floor(sections/slots)\", max \"ceil(sections/slots)\"; 'only one room' -> per slot, max 1; "
+              "'at least 2 sections on Fridays' -> per day, days \"F\", min 2",
+              "spread the 321L sections over all the slots, doubling up only when there are more sections than slots",
+              {"course_id": "EECE 321L", "part": "lab", "per": "slot", "min": "floor(sections/slots)",
+               "max": "ceil(sections/slots)"}),
     "allowed_starts": ("a part of a course may start only at these times on these days. The length comes from "
                        "the course format: never ask for an end time. days: letters M T W R F; starts: HH:MM "
                        "(24h, '2' -> 14:00)",

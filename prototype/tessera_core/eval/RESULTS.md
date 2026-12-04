@@ -1,8 +1,10 @@
-# Notes eval (eval/notes_eval.py, real LLM, 10 invented notes)
+# Notes eval (eval/notes_eval.py, real LLM, 11 invented notes)
 
 | | right |
 |---|---|
-| before (main 49532bd) | 8/10 |
-| after (this branch) | 10/10 |
+| main 49532bd (before allowed_starts/spread) | 8/10 |
+| main 8ceed0d (before max_parallel auto) | 10/11 |
+| feat/max-parallel-auto | 11/11 |
 
-Before, both "only these days at these times" notes (EECE 321L MWFTR at 11 and 2; 430L TR at 2pm) had no rule type.
+8ceed0d missed "321L ... unless there are more sections than the slots": it dropped the condition (hard max 1).
+| feat/count-rule (13 notes) | 13/13 |
