@@ -47,3 +47,21 @@ One line each: the choice, then why. Newest stage last.
 - A failed import rolls back, then marks the document `failed` with the reason in a second small transaction.
 - `section.number` is text (as written: '1', '01', 'L1' are not guessed into numbers).
 - A meeting may have no time (all of days/start/end empty together): project courses and TBA rows still keep their section.
+
+## Stage 5: department schedule files -> history
+- Every sheet with a CRN + Course # + Time header is read (one sheet per level is possible); sheets without one are listed in the notes.
+- Header row: the first row (within 20) naming CRN, Course # and Time; the days column is `Day` or, when there is none, the unnamed column right before Time.
+- `EECE 210R` (capital R) is read as a recitation too, like `EECE 210r`: no course code ending in R is known.
+- A recitation / lab-session row attaches to: the section with the same CRN and course, else the same course + Sec., else the section right above it of the same course; if it has its own CRN this is noted (it stays a meeting of the section).
+- A second row with the same CRN and course adds a meeting (and any new instructor) to that section; the same CRN with another course is reported and skipped.
+- An active-learning row adds its day to the first lecture (or lab-course) meeting of: the course + Sec. it names, else the section right above it. A different time on the AL row is noted; only its day is used.
+- Several instructors in one cell (split on `/`, `&`, `;`, `and`, new line) each get a teaching row; commas are not split (they separate last and first name).
+- Times must be 24-hour ranges between 07:00 and 23:00 (`8:00-8:50`, `17:00-18:45`); `2:00-3:15` is reported, not read as afternoon. A meeting whose time cannot be read is kept without a time and reported.
+- Rows with no course code but other data are reported; empty and heading-only rows are skipped silently.
+- Room cell `RGB 101` is split into building `RGB` and room `101`; a single word is the room.
+- Bad credits / caps are reported and left empty; the section is still saved. A bad CRN skips the whole row and its recitation/lab/AL rows (reported).
+- A CRN already stored for the term from another document is reported and skipped (remove that document first to replace it).
+- New courses get title and credits from the row; an existing course only has empty title/credits filled, never overwritten. A cross-listed partner course gets the same title.
+- Cross-lists are kept when a document is re-read or removed (a pair is a fact about the term; it has no document column).
+- Level column is read for nothing yet (the section table has no level).
+- Registrar export: the CSV's `term` column, when present, must equal the document's term (other rows are reported); a CRN with two different seat caps keeps the first and reports the second.
