@@ -37,7 +37,7 @@ export function SolvePanel({ ws, timetable }: { ws: Workspace; timetable: React.
   const unrelax = (id: string) => solve.mutate(() => api.PUT('/api/relaxed', { body: { relaxed: ws.relaxed.filter((x) => x !== id) } }))
 
   return (
-    <section className="panel flex min-h-0 flex-col">
+    <section className="panel flex flex-col">
       <div className="panel-head">
         <span>Timetable</span>
         <span className="flex items-center gap-2">
@@ -58,7 +58,8 @@ export function SolvePanel({ ws, timetable }: { ws: Workspace; timetable: React.
         ))}
       </div>
       {(solve.isError || fix.isError || compare.isError) && <Banner>{(solve.error ?? fix.error ?? compare.error)?.message}</Banner>}
-      <div className="min-h-0 flex-1 overflow-auto">
+      {/* No scroll box here: the page scrolls, so the timetable shows at full height. */}
+      <div>
         {compare.isPending ? <Waiting>{solving}. A: fewest conflicts first. B: every professor preference holds, then fewest conflicts.</Waiting>
           : busy ? <Waiting>Solving… this can take up to {ws.settings.time_limit} s. If it is impossible, finding the smallest set of clashing rules takes a little longer.</Waiting>
           : !res ? <>{<ShowSwitch ws={ws} />}<Waiting>Nothing solved yet. Approve your rules, then press <b>Solve</b>.</Waiting></>
