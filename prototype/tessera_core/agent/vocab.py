@@ -33,7 +33,9 @@ DOCS: dict[str, tuple[str, str, dict]] = {
                     "x teaches two sections of 310", {"instructor_id": "x", "course_id": "EECE 310", "exact": 2}),
     "max_load": ("classes a person teaches in total (a shared lecture counts once, labs 0)",
                  "x can't teach more than 3 classes", {"instructor_id": "x", "max": 3}),
-    "max_parallel": ("rooms: at most N sections of the course meet at overlapping times",
+    "max_parallel": ("rooms: at most N sections of the course meet at overlapping times. max \"auto\" = as few "
+                     "as the allowed slots permit (ceil(sections / slots)): use it ONLY when the note itself says 'unless there are "
+                     "more sections than slots'; a plain 'one room / no two at the same time' is max 1. Soft (with a weight) for 'try to avoid'",
                      "321L: only one room, no two sections at the same time", {"course_id": "EECE 321L", "max": 1}),
     "allowed_starts": ("a part of a course may start only at these times on these days. The length comes from "
                        "the course format: never ask for an end time. days: letters M T W R F; starts: HH:MM "

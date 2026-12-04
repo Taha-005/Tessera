@@ -261,15 +261,43 @@ def apply_max_load(ctx, con: dict) -> None:
     _sum(ctx, terms, const, "<=", p["max"], on)
 
 
+def parallel_capacity(raw: dict, constraints: list[dict], course_id: str) -> tuple[int, int]:
+    """(meetings of the course, distinct time slots they may use once the hard time rules are applied)."""
+    from core.term import load_term
+    term = load_term(with_rule_settings(raw, constraints))
+    rules = [c for c in constraints if c["type"] in TIME_FILTERS and c["type"] not in BY_TEACHER and c.get("hard", True)]
+    mts = [m for m in term.meetings if m.course == course_id]
+    slots = {o for m in mts for o in m.options if all(TIME_FILTERS[c["type"]](c["params"], m, o) for c in rules)}
+    return len(mts), len(slots)
+
+
+def resolve_auto(raw: dict, constraints: list[dict]) -> list[dict]:
+    """max_parallel "max": "auto" -> ceil(sections / allowed slots), recomputed at every solve (e.g. 13 / 10 -> 2)."""
+    out = []
+    for c in constraints:
+        if c["type"] == "max_parallel" and c["params"].get("max") == "auto":
+            n, k = parallel_capacity(raw, constraints, c["params"]["course_id"])
+            c = {**c, "params": {**c["params"], "max": max(1, -(-n // max(k, 1)))}, "auto": {"sections": n, "slots": k}}
+        out.append(c)
+    return out
+
+
 def apply_max_parallel(ctx, con: dict) -> None:
     """Rooms: at most `max` meetings of the course at overlapping times. Checked at every start point of every
-    option (two intervals overlap iff one starts inside the other), so it holds over the whole week."""
+    option (two intervals overlap iff one starts inside the other), so it holds over the whole week.
+    Soft: each meeting beyond `max` at a point costs the weight."""
     p, on = con["params"], ctx.switch[con["id"]]
     opts = [(m, i, o) for m in ctx.term.meetings if m.course == p["course_id"] for i, o in enumerate(m.options)]
     for d, t in sorted({(d, o.start) for _, _, o in opts for d in o.days}):
         here = [ctx.x[m.id][i] for m, i, o in opts if d in o.days and o.start <= t < o.end]
-        if len(here) > p["max"]:
+        if len(here) <= p["max"]:
+            continue
+        if con.get("hard", True):
             ctx.model.Add(sum(here) <= p["max"]).OnlyEnforceIf(on)
+        else:
+            extra = ctx.model.NewIntVar(0, len(here), f"{con['id']} extra {d} {t}")
+            ctx.model.Add(extra >= sum(here) - p["max"])
+            ctx.penalties.append((con["weight"] * ctx.SOFT_SCALE, extra, con["id"]))
 
 
 def apply_spread(ctx, con: dict) -> None:

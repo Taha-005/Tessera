@@ -18,7 +18,7 @@ from core import checker
 from core.input_check import check_constraints, check_term
 from core.planning import E_ROOMS, teach_caps
 from core.term import Meeting, Section, Term, load_term
-from core.translate import GROUPS, TIME_FILTERS, apply_time_filter, canonical, exempt_pairs, with_rule_settings
+from core.translate import GROUPS, TIME_FILTERS, apply_time_filter, canonical, exempt_pairs, resolve_auto, with_rule_settings
 
 
 class _Ctx:
@@ -385,6 +385,7 @@ def solve(term_source, constraints: list[dict], time_limit: float = 60, seed: in
         errors.append(f"unknown solve mode {mode!r} (known: {', '.join(MODES)})")
     if errors:
         return {"status": "INVALID_INPUT", "errors": errors}
+    constraints = resolve_auto(raw, constraints)  # max_parallel "auto" -> a number, recomputed every solve
 
     term = load_term(with_rule_settings(raw, [c for c in constraints if c["type"] != "unsupported"]))
     unsupported = [c for c in constraints if c["type"] == "unsupported"]
@@ -510,6 +511,7 @@ def solve_preferences_first(term_source, constraints: list[dict], relaxed: list[
     errors += [f"--relax: no constraint with id {r!r}" for r in unknown]
     if errors:
         return {"status": "INVALID_INPUT", "errors": errors}
+    constraints = resolve_auto(raw, constraints)  # max_parallel "auto" -> a number, recomputed every solve
 
     prefs = [c for c in constraints if c["type"] not in ("unsupported", "cohort_overlap") and not c.get("hard", True)
              and c["id"] not in relaxed and (not professors_only or "instructor_id" in c.get("params", {}))]
