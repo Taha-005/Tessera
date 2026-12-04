@@ -235,6 +235,16 @@ def add_usage(ws: dict, llm) -> None:
     ws["llm_log"] = (ws["llm_log"] + [{**e, "at": now()} for e in u.log])[-200:]
 
 
+def save_logged(store, what: str, record_id: str, after: dict) -> None:
+    """Save, with a change-log row in the same transaction when the term is in the database (the file store of
+    the old prototype has no change log: there the workspace record itself is the trace)."""
+    if store.term_id is None:
+        store.save()
+        return
+    from db import changes
+    store.save(during=lambda s: changes.log(s, what, record_id, "update", after=after, term_id=store.term_id))
+
+
 def view(ws: dict) -> dict:
     """The workspace plus what the UI needs computed (plain-English rules, problems, usage counts)."""
     out = copy.deepcopy(ws)

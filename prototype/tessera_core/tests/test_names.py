@@ -27,8 +27,9 @@ def test_exact_last_name_with_title():
     assert P.mask("Dr. Nassar comes TR") == f"Dr. {code('Nassar')} comes TR"
 
 
-def test_first_name_only():
-    assert P.mask("Rania prefers mornings") == f"{code('Mhanna')} prefers mornings"
+def test_first_name_only_after_a_title():
+    assert P.mask("Dr Rania prefers mornings") == f"Dr {code('Mhanna')} prefers mornings"
+    assert P.mask("Rania prefers mornings") == "Rania prefers mornings"  # a lone first name is not a name
 
 
 def test_hyphen_and_space_variants():
@@ -36,9 +37,10 @@ def test_hyphen_and_space_variants():
     assert code("Abou-Samra") in P.mask("ABOU-SAMRA teaches TR")
 
 
-def test_small_typo_with_one_close_match():
-    assert P.mask("dr Nassor only MWF") == f"dr {code('Nassar')} only MWF"
-    assert P.scan("dr Nassor only MWF") == []
+def test_a_typo_is_never_guessed():
+    assert P.mask("dr Nassor only MWF") == "dr Nassor only MWF"
+    qs = P.scan("dr Nassor only MWF")
+    assert len(qs) == 1 and qs[0]["text"] == "Nassor" and qs[0]["candidates"] == []
 
 
 def test_ambiguous_name_becomes_a_question():
@@ -53,7 +55,7 @@ def test_unknown_name_after_a_title_becomes_a_question():
 
 
 def test_no_real_name_is_sent_and_answers_are_mapped_back():
-    notes = "dr Nassar comes TR\nRania prefers mornings\nprof Abou Samra only MWF"
+    notes = "dr Nassar comes TR\nDr Rania prefers mornings\nprof Abou Samra only MWF"
     reply = {"constraints": [{"type": "instructor_days", "hard": True, "source": f"dr {code('Nassar')} comes TR",
                               "params": {"instructor_id": code("Nassar"), "allowed_patterns": ["TR"]}}]}
     fake = FakeLLM([reply])
@@ -100,7 +102,6 @@ def test_a_different_name_is_not_taken_for_a_close_one():
     qs = p.scan("dr Haddad wants afternoons")
     assert len(qs) == 1 and qs[0]["text"] == "Haddad" and qs[0]["candidates"] == []
     assert p.code["Khadra"] not in p.mask("dr Haddad wants afternoons")
-    assert p.mask("dr Nassor only MWF") == f"dr {p.code['Nassar']} only MWF"  # a real typo still works
 
 
 def test_a_possessive_keeps_the_whole_name():
@@ -108,4 +109,32 @@ def test_a_possessive_keeps_the_whole_name():
     h = Pseudonyms(["Abi Haddad Omar", "Nassif"], {"Nassif": {"last": "Nassif", "first": "Haddad"}})
     a, r = h.code["Abi Haddad Omar"], h.code["Nassif"]
     assert h.mask("About Abi Haddad Omar's card note: Abi Haddad Omar teaches TR") == f"About {a}'s card note: {a} teaches TR"
-    assert h.mask("Haddad's request") == f"{r}'s request"
+    assert h.mask("Dr Haddad's request") == f"Dr {r}'s request"
+
+
+# Found on a real term: "same" was taken for "Sami" (Zorbak, Sami) and the agent asked
+# "What does 'Zorbak time' mean?". Names match as whole words, exactly; never by similarity.
+K = Pseudonyms(["Zorbak", "Nassar"], {"Zorbak": {"last": "Zorbak", "first": "Sami"},
+                                     "Nassar": {"last": "Nassar", "first": "Karim"}})
+NOTE = "for ece 321L no two sections can be given at the same time as there is only one room"
+
+
+def test_a_word_close_to_a_name_stays_unchanged():
+    assert K.mask(NOTE) == NOTE and K.scan(NOTE) == [] and K.leaks(NOTE) == []
+    assert K.mask("same time") == "same time"
+    assert K.mask("Zorbaks and Nassars") == "Zorbaks and Nassars"  # whole words only
+
+
+def test_a_lone_first_name_stays_unchanged():
+    assert K.mask("Sami") == "Sami"
+    assert K.mask("ask Sami about it") == "ask Sami about it"
+
+
+def test_last_name_full_name_and_title_are_masked():
+    k = K.code["Zorbak"]
+    assert K.mask("Dr Zorbak") == f"Dr {k}"
+    assert K.mask("Zorbak") == k
+    assert K.mask("Sami Zorbak") == k
+    assert K.mask("Zorbak Sami teaches TR") == f"{k} teaches TR"
+    assert K.mask("Prof. Sami prefers mornings") == f"Prof. {k} prefers mornings"
+    assert K.mask("dr ZORBÁK only MWF") == f"dr {k} only MWF"  # case and accents are folded

@@ -30,7 +30,7 @@ from api import models as m
 from api.defaults import applies, summary, targets
 from api.workspace import (
     EXAMPLES, ROOT, Store, add_usage, approved, core_rule, empty, next_id, normalize_offering, now,
-    rule_problems, same_rule, term_errors, term_raw, view,
+    rule_problems, same_rule, save_logged, term_errors, term_raw, view,
 )
 from core.registrar import display_names, import_registrar, read_groups
 from core.solve import solve, solve_preferences_first
@@ -313,6 +313,15 @@ def _apply_renames(ws: dict, renames: dict[str, str]) -> None:
 # ------------------------------------------------------------------ agent: notes -> proposed rules
 
 
+def _qid(ws: dict) -> str:
+    return f"Q{max((int(q['id'][1:]) for q in ws['questions'] if q['id'][1:].isdigit()), default=0) + 1}"
+
+
+def _asked(ws: dict) -> list[dict]:
+    """Questions already answered or dismissed: kept across readings as the notes' history."""
+    return [q for q in ws["questions"] if q["status"] != "open"]
+
+
 def _add_proposals(ws: dict, ex: dict, origin: str) -> None:
     for c in ex["constraints"]:
         if any(same_rule(c, r) for r in ws["rules"] if r["status"] in ("approved", "pending")):
@@ -321,8 +330,7 @@ def _add_proposals(ws: dict, ex: dict, origin: str) -> None:
         ws["rules"].append(rule)
     for q in ex["questions"]:
         if q.get("question"):
-            n = len(ws["questions"]) + 1
-            ws["questions"].append({"id": f"Q{n}", "note": q.get("note"), "question": q["question"],
+            ws["questions"].append({"id": _qid(ws), "note": q.get("note"), "question": q["question"],
                                     "answer": None, "status": "open"})
     for r in ex["rejected"]:
         cid = r["constraint"].get("id", "")
@@ -362,9 +370,9 @@ def read_notes(req: Request):
     if unclear:  # a name we cannot hide safely is never sent: ask the person first
         with s.lock:
             ws = s.ws
-            ws["questions"] = [q for q in ws["questions"] if q.get("kind") == "name" and q["status"] == "answered"]
+            ws["questions"] = _asked(ws)
             for u in unclear:
-                ws["questions"].append({"id": f"Q{len(ws['questions']) + 1}", "kind": "name", "note": u["text"],
+                ws["questions"].append({"id": _qid(ws), "kind": "name", "note": u["text"],
                                         "question": u["question"], "answer": None, "status": "open"})
             s.save()
             return _out(s)
@@ -382,7 +390,7 @@ def read_notes(req: Request):
         # New reading replaces earlier proposals; approved and hand-made rules stay.
         ws["rules"] = [r for r in ws["rules"]
                        if r["origin"] == "form" or r["status"] not in ("pending", "rejected")]
-        ws["questions"], ws["checker_rejected"] = [], []
+        ws["questions"], ws["checker_rejected"] = _asked(ws), []
         ws["ignored"] = [{"note": i.get("note"), "why": i.get("why")} for i in ex["ignored"]]
         _add_proposals(ws, ex, "agent")
         ws["ignored"] += _unaccounted(notes, ws, ex)
@@ -406,7 +414,7 @@ def answer_question(qid: str, body: m.AnswerIn, req: Request):
                                          "or 'skip' if this person is not one of ours.")
             word = re.escape(q["note"])
             s.ws["notes"] = re.sub(rf"(?<!\w){word}(?!\w)", who, s.ws["notes"])
-            q.update(answer=who, status="answered")
+            q.update(answer=who, status="answered", at=now())
             s.save()
             return _out(s)
     text = (f"{q.get('note') or ''}\n(The department's answer to \"{q['question']}\": {body.answer.strip()})")
@@ -420,8 +428,41 @@ def answer_question(qid: str, body: m.AnswerIn, req: Request):
             add_usage(s.ws, llm)
             s.save()
     with s.lock:
-        q.update(answer=body.answer.strip(), status="answered")
+        q.update(answer=body.answer.strip(), status="answered", at=now())
         _add_proposals(s.ws, ex, "answer")
+        s.save()
+        return _out(s)
+
+
+def _question(s: Store, qid: str) -> dict:
+    q = next((q for q in s.ws["questions"] if q["id"] == qid), None)
+    if not q:
+        raise HTTPException(404, f"no question {qid}")
+    return q
+
+
+@router.post("/questions/{qid}/dismiss", response_model=m.Workspace)
+def dismiss_question(qid: str, req: Request):
+    """Drop an open question without answering it. Nothing is sent to the agent; the dismissal is logged."""
+    s = _store(req)
+    with s.lock:
+        q = _question(s, qid)
+        if q["status"] != "open":
+            raise HTTPException(409, f"question {qid} is already {q['status']}")
+        q.update(status="dismissed", at=now())
+        save_logged(s, "question", qid, {"status": "dismissed", "question": q["question"], "note": q.get("note")})
+        return _out(s)
+
+
+@router.post("/questions/{qid}/hide", response_model=m.Workspace)
+def hide_question(qid: str, req: Request):
+    """Remove an answered or dismissed question from view; it stays in the notes' history."""
+    s = _store(req)
+    with s.lock:
+        q = _question(s, qid)
+        if q["status"] == "open":
+            raise HTTPException(409, "answer or dismiss the question first")
+        q["hidden"] = True
         s.save()
         return _out(s)
 

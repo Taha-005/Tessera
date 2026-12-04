@@ -24,6 +24,7 @@ SCHEMAS: dict[str, dict[str, bool]] = {
     "clash_exception": {"a": True, "b": True, "reason": True},
     # instructor pools (release 3)
     "teach_count": {"instructor_id": True, "course_id": True, "exact": False, "max": False},  # sections
+    "max_parallel": {"course_id": True, "max": True},  # rooms: at most max meetings of the course at once
     "max_load": {"instructor_id": True, "max": True},  # taught meetings (shared lecture = 1, TA parts = 0)
     "instructor_blocked": {"instructor_id": True, "days": True, "start": True, "end": True},
     # available slots: every meeting the person teaches fits entirely inside ONE of the windows
@@ -37,7 +38,7 @@ SCHEMAS: dict[str, dict[str, bool]] = {
     "day_balance": {"max_share": True},
 }
 SOFT_ONLY = {"cohort_overlap", "fulltime_first", "day_balance"}
-HARD_ONLY = {"no_clash_group", "clash_exception", "teach_count", "max_load", "fixed_section"}
+HARD_ONLY = {"no_clash_group", "clash_exception", "teach_count", "max_load", "fixed_section", "max_parallel"}
 NO_CLASH_MODES = {"every_section", "at_least_one"}
 
 
@@ -222,6 +223,8 @@ def check_constraints(constraints: list[dict], raw_term: dict) -> list[str]:
             errors.append(f"{where}: max_share must be a whole number from 50 to 100")
         if "below_number" in p and not (isinstance(p["below_number"], int) and p["below_number"] > 0):
             errors.append(f"{where}: below_number must be a whole number, e.g. 500")
+        if t == "max_parallel" and not (isinstance(p.get("max"), int) and p["max"] >= 1):
+            errors.append(f"{where}: max must be a whole number >= 1")
         if t == "max_load" and not (isinstance(p.get("max"), int) and p["max"] >= 0):
             errors.append(f"{where}: max must be a whole number >= 0")
         if t == "fixed_section":

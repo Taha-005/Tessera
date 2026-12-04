@@ -92,7 +92,9 @@ class Question(BaseModel):
     note: str | None = None
     question: str
     answer: str | None = None
-    status: Literal["open", "answered"]
+    status: Literal["open", "answered", "dismissed"]
+    hidden: bool = False  # answered or dismissed, and removed from view (still kept as the notes' history)
+    at: str | None = None
 
 
 class Rejected(BaseModel):

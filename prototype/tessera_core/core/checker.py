@@ -135,6 +135,13 @@ def check(term, constraints: list[dict], tt: dict, who: dict | None = None) -> d
                     if m.course == course and m.main and who.get(m.id) == p["instructor_id"])
             if ("exact" in p and n != p["exact"]) or ("max" in p and n > p["max"]):
                 problems.append(f"{cid}: {p['instructor_id']} teaches {n} sections of {course}")
+        if t == "max_parallel":
+            mine = [m.id for m in meetings.values() if m.course == course]
+            for d, start in {(d, tt[x].start) for x in mine for d in tt[x].days}:
+                at = [x for x in mine if d in tt[x].days and tt[x].start <= start < tt[x].end]
+                if len(at) > p["max"]:
+                    problems.append(f"{cid}: {len(at)} meetings of {course} at once on {d} ({', '.join(sorted(at))}); "
+                                    f"max {p['max']}")
         if t == "max_load":
             n = sum(1 for m in meetings.values() if who.get(m.id) == p["instructor_id"])
             if n > p["max"]:

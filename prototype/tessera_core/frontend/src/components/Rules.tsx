@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { api, type Rule, type Workspace } from '../api/client'
-import { useAssistant, useChange, useConfirm, useDraft } from '../state'
+import { useChange, useConfirm, useDraft } from '../state'
+import { QuestionLine } from './Question'
 
 /** The note a rule came from, shown next to it everywhere. */
 export function Source({ text }: { text?: string | null }) {
@@ -33,6 +34,19 @@ export function NotesPanel({ ws }: { ws: Workspace }) {
   const read = useChange()
   const draft = useDraft(ws.notes, (notes, done) => change.mutate(() => api.PUT('/api/notes', { body: { notes } }), { onSettled: done }))
   const text = draft.value
+  const box = useRef<HTMLTextAreaElement>(null)
+  const [showHidden, setShowHidden] = useState(false)
+  const shown = ws.questions.filter((q) => q.status === 'open' || showHidden || !q.hidden)
+  const hidden = ws.questions.filter((q) => q.hidden).length
+  /** Put the cursor on the note a question came from, selected, so it can be corrected in place. */
+  const editNote = (note?: string | null) => {
+    const el = box.current
+    if (!el) return
+    const at = note ? el.value.indexOf(note) : -1
+    el.focus()
+    if (at >= 0) el.setSelectionRange(at, at + (note ?? '').length)
+    el.scrollIntoView({ block: 'center' })
+  }
   return (
     <div className="panel">
       <div className="panel-head">
@@ -46,9 +60,20 @@ export function NotesPanel({ ws }: { ws: Workspace }) {
         </button>
       </div>
       <div className="p-3">
-        <textarea className="field h-32 w-full resize-y py-1 leading-5"
+        <textarea className="field h-32 w-full resize-y py-1 leading-5" ref={box}
           placeholder="Paste or type the department's notes, e.g. “dr x comes TR”, “no lectures after 4”…"
           {...draft.bind} />
+        {shown.length > 0 && <div className="mt-1">
+          {shown.map((q) => (
+            <QuestionLine key={q.id} question={q.question} answer={q.answer} status={q.status}
+              send={(answer) => () => api.POST('/api/questions/{qid}/answer', { params: { path: { qid: q.id } }, body: { answer } })}
+              dismiss={() => () => api.POST('/api/questions/{qid}/dismiss', { params: { path: { qid: q.id } } })}
+              hide={() => () => api.POST('/api/questions/{qid}/hide', { params: { path: { qid: q.id } } })}
+              edit={() => editNote(q.note)} />
+          ))}
+        </div>}
+        {hidden > 0 && <button className="btn-link text-[11px]" onClick={() => setShowHidden(!showHidden)}>
+          {showHidden ? 'hide earlier questions' : `earlier questions (${hidden})`}</button>}
         {read.isPending && <div className="mt-1 text-muted">The agent is reading the notes. This usually takes 10–40 s.</div>}
         {read.isError && <div className="mt-1 rounded-[2px] border border-brand/30 bg-[#fff4f4] px-2 py-1 text-brand">{read.error.message}</div>}
         <div className="mt-1 text-[11px] text-muted">The agent only proposes rules. Nothing is used until you approve it.</div>
@@ -65,12 +90,11 @@ export function RulesPanel({ ws }: { ws: Workspace }) {
   const pending = by('pending'), approved = by('approved'), off = ws.rules.filter((r) => r.status === 'rejected' || r.status === 'dropped')
   const setStatus = (id: string, status: 'pending' | 'approved' | 'rejected') =>
     change.mutate(() => api.PATCH('/api/rules/{rid}/status', { params: { path: { rid: id } }, body: { status } }))
-  const approveAll = () => pending.filter((r) => !r.problems.length).forEach((r) => setStatus(r.id, 'approved'))
+  const approveAll = () => pending.filter((r) => !r.problems.length && r.type !== 'unsupported').forEach((r) => setStatus(r.id, 'approved'))
   const drop = async (r: Rule) => {
     if (await confirm(`Delete rule ${r.id}?`, <><b>{r.text}</b><Source text={r.source} /></>, 'Delete rule'))
       change.mutate(() => api.DELETE('/api/rules/{rid}', { params: { path: { rid: r.id } } }))
   }
-  const open = ws.questions.filter((q) => q.status === 'open')
 
   return (
     <div className="panel">
@@ -84,16 +108,13 @@ export function RulesPanel({ ws }: { ws: Workspace }) {
       {change.isError && <div className="border-b border-line bg-[#fff4f4] px-3 py-1 text-brand">{change.error.message}</div>}
       {editing && <RuleForm ws={ws} rule={editing === 'new' ? null : editing} onDone={() => setEditing(null)} />}
 
-      {open.length > 0 && (
-        <Group title={`Questions from the agent (${open.length})`}>
-          {open.map((q) => <QuestionRow key={q.id} q={q} />)}
-        </Group>
-      )}
       {pending.length > 0 && (
         <Group title={`Proposed: waiting for you (${pending.length})`} action={<button className="btn" onClick={approveAll}>Approve all valid</button>}>
           {pending.map((r) => (
             <RuleRow key={r.id} r={r}>
-              <button className="btn-primary" disabled={!!r.problems.length} onClick={() => setStatus(r.id, 'approved')}>Approve</button>
+              {r.type === 'unsupported'
+                ? <span className="text-[11px] text-[#8a6d00]">can't be used by the solver</span>
+                : <button className="btn-primary" disabled={!!r.problems.length} onClick={() => setStatus(r.id, 'approved')}>Approve</button>}
               <button className="btn" onClick={() => setStatus(r.id, 'rejected')}>Reject</button>
               <button className="btn-link" onClick={() => setEditing(r)}>Edit</button>
             </RuleRow>
@@ -189,27 +210,6 @@ function ScopeToggle({ r }: { r: Rule }) {
       onClick={() => change.mutate(() => api.PUT('/api/db/rules/{rule_id}/scope', { params: { path: { rule_id: r.id } }, body: { scope: next } }))}>
       {permanent ? 'permanent' : 'this term'}
     </button>
-  )
-}
-
-function QuestionRow({ q }: { q: Workspace['questions'][number] }) {
-  const change = useChange()
-  const assistant = useAssistant()
-  const [answer, setAnswer] = useState('')
-  return (
-    <div className="border-t border-line py-1.5">
-      <Source text={q.note} />
-      <div className="text-ink">❓ {q.question}</div>
-      <div className="mt-1 flex gap-2">
-        <input className="field flex-1" placeholder="Your answer, e.g. “after 2 pm”" value={answer} onChange={(e) => setAnswer(e.target.value)} />
-        <button className="btn-primary" disabled={!answer.trim() || change.isPending}
-          onClick={() => change.mutate(() => api.POST('/api/questions/{qid}/answer', { params: { path: { qid: q.id } }, body: { answer } }))}>
-          {change.isPending ? 'Sending…' : 'Send to agent'}
-        </button>
-      </div>
-      <button className="btn-link text-[11px]" onClick={() => assistant.show(null, `About the note “${q.note ?? ''}”, you asked: “${q.question}”. My answer: `)}>Reply in assistant</button>
-      {change.isError && <div className="text-brand">{change.error.message}</div>}
-    </div>
   )
 }
 

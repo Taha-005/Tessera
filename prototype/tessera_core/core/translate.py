@@ -237,6 +237,17 @@ def apply_max_load(ctx, con: dict) -> None:
     _sum(ctx, terms, const, "<=", p["max"], on)
 
 
+def apply_max_parallel(ctx, con: dict) -> None:
+    """Rooms: at most `max` meetings of the course at overlapping times. Checked at every start point of every
+    option (two intervals overlap iff one starts inside the other), so it holds over the whole week."""
+    p, on = con["params"], ctx.switch[con["id"]]
+    opts = [(m, i, o) for m in ctx.term.meetings if m.course == p["course_id"] for i, o in enumerate(m.options)]
+    for d, t in sorted({(d, o.start) for _, _, o in opts for d in o.days}):
+        here = [ctx.x[m.id][i] for m, i, o in opts if d in o.days and o.start <= t < o.end]
+        if len(here) > p["max"]:
+            ctx.model.Add(sum(here) <= p["max"]).OnlyEnforceIf(on)
+
+
 def apply_fixed_section(ctx, con: dict) -> None:
     p, on = con["params"], ctx.switch[con["id"]]
     unit = next((m for m in ctx.term.meetings if m.main and p["section_id"] in m.sections), None)
@@ -333,5 +344,5 @@ def apply_day_balance(ctx, con: dict) -> None:
 
 
 GROUPS = {"cohort_overlap": apply_cohort_overlap, "no_clash_group": apply_no_clash_group, "teach_count": apply_teach_count,
-          "max_load": apply_max_load, "fixed_section": apply_fixed_section, "fulltime_first": apply_fulltime_first,
+          "max_load": apply_max_load, "max_parallel": apply_max_parallel, "fixed_section": apply_fixed_section, "fulltime_first": apply_fulltime_first,
           "day_balance": apply_day_balance}
