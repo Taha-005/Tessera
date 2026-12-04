@@ -223,11 +223,18 @@ def seats_lost(course: dict) -> int:
 
 
 def counts(course: dict, n_students: int) -> dict:
-    """Needed counts with the department's overrides on top."""
+    """Needed counts with the department's overrides on top.
+    A course with one part (EECE 321L, 410L, 430L: labs only) has one meeting per section: its part count IS
+    its section count, so an override of either sets both (the part wins if both are given)."""
     need = needed(course, n_students)
     if "missing" in need:
         return need
-    out = {**need, **{k: int(v) for k, v in (course.get("plan_override") or {}).items() if v}}
+    over = {k: int(v) for k, v in (course.get("plan_override") or {}).items() if v}
+    parts = part_names(course)
+    if len(parts) == 1:
+        n = over.get(parts[0]) or over.get("section")
+        return {"section": n, parts[0]: n} if n else need
+    out = {**need, **over}
     out["section"] = max(out.values())
     return out
 

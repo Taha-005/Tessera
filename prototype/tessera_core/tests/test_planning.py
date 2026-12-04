@@ -414,3 +414,33 @@ def test_capped_shared_lectures_still_add_lectures():
     assert P.needed(c, 172) == {"lecture": 5, "lab": 10, "section": 10}
     capped = {**c, "student_caps": {"A": {"students": 20, "sections": 2}}}
     assert P.needed(capped, 172) == {"lecture": 6, "lab": 10, "section": 10}  # 172 + 2 x 16 = 204 -> 6 lectures
+
+
+# A course with one part (labs only: 321L, 410L, 430L...): its lab count IS its section count. Found on the real
+# Spring term: 321L had a lab override of 10 but kept 16 sections (the override lost to the needed sections).
+def test_a_lab_only_override_sets_the_sections_too():
+    c = course("EECE 321L", ["lab"], {"lab": 16})
+    assert P.counts(c, 256) == {"lab": 16, "section": 16}
+    c["plan_override"] = {"lab": 10}
+    assert P.counts(c, 256) == {"section": 10, "lab": 10}  # fewer labs = fewer sections
+    c["plan_override"] = {"section": 12}
+    assert P.counts(c, 256) == {"section": 12, "lab": 12}  # either box sets both
+    c["plan_override"] = {"lab": 20}
+    assert P.counts(c, 256) == {"section": 20, "lab": 20}
+
+
+def test_a_multi_part_override_is_unchanged():
+    c = course("EECE 230", ["lecture", "lab"], {"lecture": 36, "lab": 18})
+    c["plan_override"] = {"lab": 9}
+    assert P.counts(c, 290)["section"] == 17  # a lab shared by sections: the lecture count still rules
+
+
+def test_the_solver_gets_the_overridden_lab_count():
+    from api.planning import apply_counts
+    from tests.test_pools import POOLS
+    lab = {**course("EECE 321L", ["lab"], {"lab": 16}, n=16), "plan_override": {"lab": 3}}
+    lab["components"][0]["slot_kinds"] = ["LAB"]
+    ws = {"planning": PLAN, "courses": [lab], "cards": {}}
+    assert apply_counts(ws) == ["EECE 321L"] and len(ws["courses"][0]["sections"]) == 3
+    res = solve({**POOLS, "courses": ws["courses"]}, [], time_limit=10)
+    assert res["status"] == "SOLVED" and len({r["section"] for r in res["timetable"]}) == 3
