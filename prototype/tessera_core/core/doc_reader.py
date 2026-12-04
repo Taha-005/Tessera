@@ -4,9 +4,6 @@ Supported: PDF (text layer), Word .docx, PowerPoint .pptx, Excel .xlsx/.xlsm (ev
 plain text / Markdown, e-mails (.eml) and HTML. Old binary formats (.doc, .xls, .ppt) and images are refused
 with a readable reason. Only pypdf and openpyxl are used (pure Python); .docx/.pptx are read with the
 standard library, so nothing new has to be compiled or loaded as a DLL.
-
-Privacy guard: e-mail addresses and long digit runs (student IDs, phone numbers) are replaced before the
-text is stored or sent. Professor names are hidden later by PrivateLLM, like every other message.
 """
 
 from __future__ import annotations
@@ -30,9 +27,6 @@ SUPPORTED = (".pdf", ".docx", ".pptx", ".xlsx", ".xlsm", ".eml", ".html", ".htm"
 OLD = {".doc": "Word 97-2003 (.doc)", ".xls": "Excel 97-2003 (.xls)", ".ppt": "PowerPoint 97-2003 (.ppt)"}
 IMAGES = (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff", ".webp", ".heic")
 
-_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
-# 8+ digits in a row (student IDs) or "+961 3 123 456" phones. Dates, times and 5-digit CRNs stay.
-_LONG_NUMBER = re.compile(r"(?<!\d)\d{8,}(?!\d)|\+\d[\d \-]{6,}\d")
 
 
 class DocumentError(ValueError):
@@ -221,18 +215,6 @@ def _tidy(text: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", text).strip()
 
 
-def scrub(text: str) -> tuple[str, list[str]]:
-    """Hide e-mail addresses and long numbers (IDs, phones). Returns (text, warnings)."""
-    warnings = []
-    text, n = _EMAIL.subn("[email]", text)
-    if n:
-        warnings.append(f"{n} e-mail address{'es' if n > 1 else ''} hidden")
-    text, n = _LONG_NUMBER.subn("[number]", text)
-    if n:
-        warnings.append(f"{n} long number{'s' if n > 1 else ''} (IDs, phones) hidden")
-    return text, warnings
-
-
 def read_document(name: str, data: bytes) -> Document:
     ext = _ext(name)
     if not data:
@@ -266,8 +248,7 @@ def read_document(name: str, data: bytes) -> Document:
     text = _tidy(text)
     if not text:
         raise DocumentError("no text was found in the file")
-    text, warnings = scrub(text)
-    doc = Document(name=name, kind=kind, text=text, pages=pages, warnings=warnings)
+    doc = Document(name=name, kind=kind, text=text, pages=pages)
     if len(text) > MAX_CHARS:
         doc.text, doc.truncated = text[:MAX_CHARS], True
         doc.warnings.append(f"long document: only the first {MAX_CHARS:,} characters are read "

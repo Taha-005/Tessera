@@ -1062,26 +1062,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/assistant/names": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Answer Names
-         * @description Settle the names the app asked about, then send the message (or cancel it).
-         */
-        post: operations["answer_names_api_assistant_names_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/assistant/apply": {
         parameters: {
             query?: never;
@@ -2144,20 +2124,6 @@ export interface components {
         ImportRegistrarIn: {
             /** Csv */
             csv: string;
-        };
-        /** NamesIn */
-        NamesIn: {
-            /** Message Id */
-            message_id: string;
-            /** Answers */
-            answers?: {
-                [key: string]: string | null;
-            };
-            /**
-             * Cancel
-             * @default false
-             */
-            cancel: boolean;
         };
         /** NotesIn */
         NotesIn: {
@@ -4388,39 +4354,6 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ChatIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Workspace"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    answer_names_api_assistant_names_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["NamesIn"];
             };
         };
         responses: {

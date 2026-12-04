@@ -1,6 +1,6 @@
 """Documents in the assistant chat: every supported format becomes text (code only), unreadable files get a
-plain reason, IDs and e-mails are hidden, the text reaches the LLM only as untrusted data with professor names
-hidden, and whatever it proposes still waits for Apply. Invented content only."""
+plain reason, the text reaches the LLM only as untrusted data, and whatever it proposes still waits for Apply.
+Invented content only."""
 
 from __future__ import annotations
 
@@ -145,14 +145,6 @@ def test_long_document_is_cut_and_says_so(monkeypatch):
     monkeypatch.setattr(D, "MAX_CHARS", 100)
     d = D.read_document("a.txt", b"word " * 100)
     assert d.truncated and len(d.text) == 100 and "first 100 characters" in d.warnings[-1]
-
-
-def test_emails_and_ids_hidden_but_dates_times_crns_kept():
-    d = D.read_document("a.txt", b"Contact x.y@example.edu or +961 3 123 456. Student 202312345. "
-                                 b"Meeting 2026-12-04 at 08:00-09:15, CRN 11309.")
-    assert "@" not in d.text and "202312345" not in d.text and "123 456" not in d.text
-    assert all(s in d.text for s in ("2026-12-04", "08:00-09:15", "11309"))
-    assert d.warnings == ["1 e-mail address hidden", "2 long numbers (IDs, phones) hidden"]
 
 
 def test_arabic_windows_text_is_decoded():
@@ -321,3 +313,37 @@ def test_documents_are_copied_exactly_and_sums_are_asked_about():
     from agent.assistant import SYSTEM
     assert "add nothing from\n  other cells" in SYSTEM and '"100+20"' in SYSTEM
     assert "no cohort is skipped" in SYSTEM
+
+
+# ------------------------------------------------------------------ plain-text answers
+
+
+class PlainText:
+    """A model that answers in prose instead of JSON (seen in a real run)."""
+
+    def __init__(self, text):
+        self.text, self.seen = text, []
+
+    def chat_json(self, messages, step=""):
+        from agent.llm import NotJSON
+        self.seen.append(messages)
+        raise NotJSON(self.text)
+
+
+def test_a_plain_text_answer_is_shown_as_the_reply_with_real_names(tmp_path):
+    s = PlainText("I cannot create a term here. P01 is unaffected; use + New term in the term picker.")
+    c = app(tmp_path, s)
+    ws = c.post("/api/assistant/chat", json={"text": "start a fresh term for Nassar"}).json()
+    msg = last(ws)
+    assert "error" not in msg and msg["text"].startswith("I cannot create a term here. Nassar is unaffected")
+
+
+def test_the_assistant_knows_which_actions_are_buttons():
+    from agent.assistant import SYSTEM
+    assert "+ New term" in SYSTEM and "Upload any" in SYSTEM and "do not ask" in SYSTEM
+
+
+
+def test_documents_propose_what_fits_instead_of_asking_what_to_focus_on():
+    from agent.assistant import SYSTEM
+    assert "Do not ask\n  what to focus on" in SYSTEM

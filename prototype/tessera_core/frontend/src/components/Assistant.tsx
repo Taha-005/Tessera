@@ -5,12 +5,10 @@ import { useAssistant, useChange } from '../state'
 
 type Diff = { what: string; before: string; after: string }
 type Change = { id: string; tool: string; summary: string; ok: boolean; error: string | null; diff: Diff[]; needs: string[]; applied?: boolean }
-type NameQ = { text: string; kind: 'which' | 'unknown'; question: string; candidates: string[]; where: string }
-type Names = { status: 'open' | 'answered' | 'cancelled'; questions: NameQ[]; answers?: Record<string, string | null> }
 type Attachment = { id: string; name: string; kind: string; pages?: number | null; chars: number; truncated: boolean; warnings: string[] }
 type Msg = {
   id: string; role: 'user' | 'assistant'; text: string; at: string; focus?: string | null; reads?: string[]; attachments?: Attachment[]
-  problems?: string[]; ran?: string; error?: boolean; repaired?: boolean; names?: Names; proposal?: { status: 'open' | 'applied' | 'dismissed'; changes: Change[] }
+  problems?: string[]; ran?: string; error?: boolean; repaired?: boolean; proposal?: { status: 'open' | 'applied' | 'dismissed'; changes: Change[] }
 }
 type ToolInfo = { name: string; kind: string; doc: string; params: Record<string, string> }
 
@@ -174,7 +172,7 @@ export function AssistantPanel({ ws }: { ws: Workspace }) {
             title="PDF, Word, PowerPoint, Excel, CSV, text, e-mail (.eml) or HTML, up to 10 MB. You can also drop files here.">
             Attach file
           </button>
-          <span className="text-[10px] leading-3 text-muted">Names are hidden from the language model; in documents, e-mails and ID numbers too.</span>
+          <span className="text-[10px] leading-3 text-muted">Names are hidden from the language model.</span>
           <button className="btn-primary ml-auto shrink-0" disabled={(!text.trim() && !files.length) || !!reading || send.isPending} onClick={ask}>Send</button>
         </div>
       </div>
@@ -203,63 +201,7 @@ function Message({ m, pending }: { m: Msg; pending?: boolean }) {
       {!!m.problems?.length && <div className="text-[10px] text-[#b35c00]">{m.problems.join('; ')}</div>}
       {m.repaired && <div className="text-[10px] text-[#999]">corrected its first proposal after a dry run</div>}
       {m.ran && <div className="mt-1 rounded-[3px] bg-strip px-2 py-1 text-[12px]">{m.ran}</div>}
-      {m.names && <NameQuestions id={m.id} n={m.names} />}
       {m.proposal && <Proposal id={m.id} p={m.proposal} />}
-    </div>
-  )
-}
-
-/** Unclear names in a message or a document: settled here before anything goes to the language model. */
-function NameQuestions({ id, n }: { id: string; n: Names }) {
-  const send = useChange()
-  const [pick, setPick] = useState<Record<string, string | null>>({})
-  const open = n.status === 'open'
-  const unknown = n.questions.filter((q) => q.kind === 'unknown')
-  const done = n.questions.every((q) => q.text in pick)
-  const post = (body: { answers?: Record<string, string | null>; cancel?: boolean }) =>
-    send.mutate(() => api.POST('/api/assistant/names', { body: { message_id: id, answers: body.answers ?? {}, cancel: !!body.cancel } }))
-  if (!open) {
-    const hidden = Object.values(n.answers ?? {}).filter((v) => v === null).length
-    const named = Object.entries(n.answers ?? {}).filter(([, v]) => v)
-    return (
-      <div className="mt-1 text-[11px] text-muted">
-        {n.status === 'cancelled' ? 'Not sent.' : [
-          ...named.map(([k, v]) => `'${k}' = ${v}`),
-          ...(hidden ? [`${hidden} name${hidden > 1 ? 's' : ''} hidden as (unknown person)`] : []),
-        ].join(' · ')}
-      </div>
-    )
-  }
-  return (
-    <div className="mt-1 rounded-[3px] border border-[#e0c46c] bg-[#fffbea]">
-      <div className="max-h-72 overflow-y-auto">
-        {n.questions.map((q) => (
-          <div key={q.text} className="border-b border-[#f0e2b0] px-2 py-1 last:border-b-0">
-            <div className="text-[12px]"><b>{q.text}</b> <span className="text-[10px] text-muted">in {q.where}</span></div>
-            {(q.kind === 'unknown' || q.text.includes(',')) && <div className="text-[11px] text-muted">{q.question.replace(/^[^?]*\?\s*/, '')}</div>}
-            <div className="mt-0.5 flex flex-wrap gap-1">
-              {q.candidates.map((c) => (
-                <button key={c} className={`btn !px-1.5 !py-0 text-[11px] ${pick[q.text] === c ? '!border-link !bg-[#e8f2fb] font-semibold' : ''}`}
-                  onClick={() => setPick({ ...pick, [q.text]: c })}>{c}</button>
-              ))}
-              <button className={`btn !px-1.5 !py-0 text-[11px] ${q.text in pick && pick[q.text] === null ? '!border-link !bg-[#e8f2fb] font-semibold' : ''}`}
-                onClick={() => setPick({ ...pick, [q.text]: null })}>Hide</button>
-            </div>
-          </div>
-        ))}
-      </div>
-      <div className="flex items-center gap-2 border-t border-[#e0c46c] px-2 py-1">
-        {unknown.length > 1 && (
-          <button className="btn-link text-[11px]" onClick={() => setPick({ ...pick, ...Object.fromEntries(unknown.map((q) => [q.text, null])) })}>
-            Hide all {unknown.length} not on the list
-          </button>
-        )}
-        <button className="btn-link ml-auto text-[11px]" disabled={send.isPending} onClick={() => post({ cancel: true })}>Don't send</button>
-        <button className="btn-primary" disabled={!done || send.isPending} onClick={() => post({ answers: pick })}>
-          {send.isPending ? 'Sending…' : 'Send'}
-        </button>
-      </div>
-      {send.isError && <div className="px-2 pb-1 text-[11px] text-brand">{send.error.message}</div>}
     </div>
   )
 }

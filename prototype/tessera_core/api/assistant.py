@@ -8,12 +8,7 @@ Rules kept here:
 - solve from the chat writes a DRAFT (ws["draft_result"]); using it is a person's action on the Timetable tab;
 - everything applied is logged (assistant log + history); the chat is saved in the workspace, per term;
 - attached documents are read by code (core/doc_reader.py) and sent as untrusted data, names hidden like the
-  rest; what they lead to is still only a proposal;
-- before anything is sent, names are checked (agent/names.check_names): a name that fits several professors, a
-  name after a title that fits nobody, or a table cell "Last, First" that is not on the professor list is
-  asked about in the chat; nothing reaches the LLM until each is settled (a professor, or hidden as
-  "(unknown person)"). The answers hold for the rest of the chat. Not caught: someone who is not on the list,
-  written in plain sentences without a title.
+  rest; what they lead to is still only a proposal.
 """
 
 from __future__ import annotations
@@ -28,7 +23,6 @@ from pydantic import BaseModel, Field
 
 from agent import assistant as A
 from agent.llm import LLMError
-from agent.names import Pseudonyms, apply_names, check_names
 from api import models as m
 from api import tools as T
 from api.routes import _llm, _llm_failed, _out, _solve, _store
@@ -42,12 +36,6 @@ class ChatIn(BaseModel):
     text: str = ""             # may be empty when documents are attached
     focus: str | None = None   # a professor, when opened from their card
     attachments: list[str] = Field(default_factory=list)  # ids from /attach
-
-
-class NamesIn(BaseModel):
-    message_id: str                                   # the assistant message holding the questions
-    answers: dict[str, str | None] = Field(default_factory=dict)  # name as written -> professor, or null = hide
-    cancel: bool = False                              # do not send the message at all
 
 
 class AttachIn(BaseModel):
@@ -105,8 +93,6 @@ def _chat(ws: dict) -> dict:
 def _history(msgs: list[dict]) -> list[dict]:
     out = []
     for x in msgs:
-        if x.get("names"):  # a name question is between the person and the app, not part of the conversation
-            continue
         text = x.get("text") or (DOC_REQUEST if x.get("attachments") else "")
         if x.get("attachments"):
             text += " [attached: " + ", ".join(a["name"] for a in x["attachments"]) + "]"
@@ -186,43 +172,8 @@ def chat(body: ChatIn, req: Request):
     return _respond(req, s, user["id"])
 
 
-@router.post("/names", response_model=m.Workspace)
-def answer_names(body: NamesIn, req: Request):
-    """Settle the names the app asked about, then send the message (or cancel it)."""
-    s = _store(req)
-    with s.lock:
-        chat_ = _chat(s.ws)
-        msgs = chat_["messages"]
-        i = next((k for k, x in enumerate(msgs) if x["id"] == body.message_id and x.get("names")), None)
-        if i is None:
-            raise HTTPException(404, "no such name question")
-        q = msgs[i]["names"]
-        if q["status"] != "open":
-            raise HTTPException(409, f"these names were already {q['status']}")
-        user_id = next(x["id"] for x in reversed(msgs[:i]) if x["role"] == "user")
-        if body.cancel:
-            q["status"] = "cancelled"
-            s.save()
-            return _out(s)
-        asked = {x["text"]: x for x in q["questions"]}
-        missing = [t for t in asked if t not in body.answers]
-        if missing:
-            raise HTTPException(422, "Answer every name first: " + ", ".join(missing))
-        for t, who in body.answers.items():
-            if t not in asked:
-                continue
-            if who is not None and who not in s.ws["instructors"]:
-                raise HTTPException(422, f"{who} is not in the professor list")
-            chat_.setdefault("names_answered", {})[t] = who
-        q["status"] = "answered"
-        q["answers"] = {t: body.answers[t] for t in asked}
-        s.save()
-    return _respond(req, s, user_id)
-
-
 def _respond(req: Request, s, user_id: str):
-    """Answer the user message `user_id`: first settle unclear names (nothing goes to the LLM until then),
-    then run the turn."""
+    """Answer the user message `user_id`: run the turn and store the reply."""
     with s.lock:
         ws = copy.deepcopy(s.ws)  # reads run on this snapshot
         chat_ = _chat(ws)
@@ -231,28 +182,7 @@ def _respond(req: Request, s, user_id: str):
         user, before = msgs[k], msgs[:k]
         ids = [a["id"] for a in user.get("attachments") or []]
         documents = _documents(chat_, before, ids)
-        answered = chat_.get("names_answered") or {}
-    names = Pseudonyms.from_term(term_raw(ws))
-    text = apply_names(user.get("text") or "", answered)
-    documents = [{**d, "text": apply_names(d["text"], answered)} for d in documents]
-    # answers apply to what the person wrote; the assistant's own replies already carry the resolved names
-    history = [{**h, "text": apply_names(h["text"], answered) if h["role"] == "user" else h["text"]}
-               for h in _history(before)]
-    questions, seen = [], set()
-    for where, t in [("your message", text)] + [(d["name"], d["text"]) for d in documents]:
-        for q in check_names(names, t):
-            if q["text"] not in seen:
-                seen.add(q["text"])
-                questions.append({**q, "where": where})
-    if questions:  # ask first; nothing is sent
-        with s.lock:
-            _chat(s.ws)["messages"].append({
-                "id": uuid.uuid4().hex[:8], "role": "assistant", "at": now(),
-                "text": "Before anything is sent, tell me who these names are. A name you hide is sent as "
-                        "'(unknown person)'.",
-                "names": {"status": "open", "questions": questions}})
-            s.save()
-            return _out(s)
+    text, history = user.get("text") or "", _history(before)
     llm = _llm(req, term_raw(ws))
     try:
         out = A.turn(llm, T.catalog(), T.overview(ws), history, text or DOC_REQUEST, user.get("focus"),
@@ -346,7 +276,6 @@ def clear(req: Request):
     with s.lock:
         _chat(s.ws)["messages"] = []
         _chat(s.ws)["attachments"] = {}
-        _chat(s.ws)["names_answered"] = {}
         s.save()
         return _out(s)
 
