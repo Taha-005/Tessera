@@ -19,6 +19,10 @@ These terms were held out of the history baseline but used during development (s
 
 **All runs:** 18; accept 14, review 4, reject 0. Seeds 1, 2, 3 each; 120 s limit. **Verdict** applies the decision rule in eval/README.md: accept, or review when the run is worse than the department's own timetable on preferences met or on students expected in a clash.
 
+**Total attempted (recorded):** 22 runs (18 above and 4 in the time-limit table below): 22 solved, 0 failed; accept 18, review 4, reject 0.
+
+**Attempts not in the tables:** before the two fixes a person applied (eval/README.md, "Fixes a person applies"; docs/error-analysis.md, E3), solving these terms returned NO_SOLUTION, with the department's "labs end by 18:15" rule as the whole conflict. Those attempts were not saved as results files, so they are not counted above. The harness records a run that finds no timetable (its status and time) like any other, so the final runs count their failures.
+
 ## Time limit (Spring 2026-27, times task, students first, seed 1)
 
 | Limit (s) | Status | Verdict | Overlapping section pairs | Preferences met | Seconds |
