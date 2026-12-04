@@ -44,6 +44,9 @@ TERM = {
     ],
 }
 
+# A note may have another right answer that means the same (the general "count" instead of a shortcut).
+SAME = {"max_parallel auto": [("count", True, {"course_id": "EECE 321L", "part": "lab", "per": "slot", "min": "floor(sections/slots)", "max": "ceil(sections/slots)"})]}
+
 # note -> expected rules: (type, hard, params that must match)
 CASES = [
     ("for eece 321L it can be given MWFTR at 11 and at 2. Distribute the section on all the possible slots as much as you can",
@@ -53,6 +56,10 @@ CASES = [
      [("max_parallel", True, {"course_id": "EECE 321L", "max": 1})]),
     ("for eece 321L dont put two sections at the same time unless there are more sections than the slots",
      [("max_parallel", True, {"course_id": "EECE 321L", "max": "auto"})]),
+    ("321L: use every lab slot, and only put two sections in the same slot when there are more sections than slots",
+     [("count", True, {"course_id": "EECE 321L", "part": "lab", "per": "slot", "min": "floor(sections/slots)", "max": "ceil(sections/slots)"})]),
+    ("at least 2 sections of 321L on Fridays",
+     [("count", True, {"course_id": "EECE 321L", "part": "lab", "per": "day", "days": "F", "min": 2})]),
     ("Dr Testperson comes TR only", [("instructor_days", True, {"instructor_id": "Testperson", "allowed_patterns": ["TR"]})]),
     ("Sampleton can't teach before 10", [("instructor_time_window", True, {"instructor_id": "Sampleton", "earliest": "10:00"})]),
     ("No lectures after 4 pm", [("component_time_window", True, {"component": "lecture", "latest": "16:00"})]),
@@ -72,6 +79,8 @@ def _same(want, got) -> bool:
         return sorted(map(str, want)) == sorted(map(str, got))
     if isinstance(want, str) and isinstance(got, str) and want.isalpha() and want.isupper():
         return set(want) == set(got)  # day letters in any order
+    if isinstance(want, str) and isinstance(got, str):
+        return want.replace(" ", "") == got.replace(" ", "")  # formulas: spaces don't matter
     return want == got
 
 
@@ -103,6 +112,8 @@ def main(argv=None) -> int:
         try:
             ex = extract(note, json.loads(json.dumps(TERM)), llm)
             ok, why = score(expected, ex)
+            if not ok and expected == [("max_parallel", True, {"course_id": "EECE 321L", "max": "auto"})]:
+                ok, why = score(SAME["max_parallel auto"], ex)
             got = [f"{c['type']} {json.dumps(c.get('params'))}" for c in ex["constraints"]]
         except Exception as e:  # a failed call counts as wrong, the run goes on
             ok, why, got = False, f"error: {e}", []

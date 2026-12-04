@@ -25,6 +25,8 @@ SCHEMAS: dict[str, dict[str, bool]] = {
     # instructor pools (release 3)
     "teach_count": {"instructor_id": True, "course_id": True, "exact": False, "max": False},  # sections
     "max_parallel": {"course_id": True, "max": True},
+    # sections of a part per slot / day / start: min and/or max, each a number or a formula (core/formula.py)
+    "count": {"course_id": True, "part": True, "per": True, "min": False, "max": False, "days": False},
     # a part may start only at these times on these days (the course's allowed-starts setting, per rule)
     "allowed_starts": {"course_id": True, "part": True, "days": True, "starts": True},
     # soft goal: the part's sections spread evenly over its allowed days and start times
@@ -267,8 +269,20 @@ def check_constraints(constraints: list[dict], raw_term: dict) -> list[str]:
             errors.append(f"{where}: max_share must be a whole number from 50 to 100")
         if "below_number" in p and not (isinstance(p["below_number"], int) and p["below_number"] > 0):
             errors.append(f"{where}: below_number must be a whole number, e.g. 500")
-        if t in ("allowed_starts", "spread"):
+        if t in ("allowed_starts", "spread", "count"):
             _check_part(p, raw_term, where, errors)
+        if t == "count":
+            from core.formula import check as formula_problem
+            if p.get("per") not in ("slot", "day", "start"):
+                errors.append(f"{where}: per must be slot, day or start, got {p.get('per')!r}")
+            if p.get("min") is None and p.get("max") is None:
+                errors.append(f"{where}: give min, max or both")
+            for k in ("min", "max"):
+                why = formula_problem(p[k]) if p.get(k) is not None else None
+                if why:
+                    errors.append(f"{where}: {k}: {why} (use numbers, sections, slots, days, starts, + - * / floor ceil)")
+            if p.get("days") and (not isinstance(p["days"], str) or set(p["days"]) - set("MTWRF")):
+                errors.append(f"{where}: days must be letters from MTWRF, got {p['days']!r}")
         if t == "max_parallel" and p.get("max") != "auto" and not (isinstance(p.get("max"), int) and p["max"] >= 1):
             errors.append(f"{where}: max must be a whole number >= 1 or \"auto\"")
         if t == "max_load" and not (isinstance(p.get("max"), int) and p["max"] >= 0):

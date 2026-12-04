@@ -248,7 +248,8 @@ def save_logged(store, what: str, record_id: str, after: dict) -> None:
 def _with_auto(rule: dict, ws: dict) -> dict:
     """max_parallel "auto": the numbers it stands for now (sections / slots), for the rule's text."""
     from core.translate import resolve_auto
-    if rule["type"] != "max_parallel" or rule["params"].get("max") != "auto" or rule_problems(rule, ws):
+    auto = rule["type"] == "count" or (rule["type"] == "max_parallel" and rule["params"].get("max") == "auto")
+    if not auto or rule_problems(rule, ws):
         return rule
     others = [core_rule(r) for r in ws["rules"] if r["status"] == "approved" and r["id"] != rule["id"]]
     return resolve_auto(term_raw(ws), [rule, *others])[0] | {"params": rule["params"]}

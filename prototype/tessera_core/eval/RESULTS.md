@@ -7,3 +7,4 @@
 | feat/max-parallel-auto | 11/11 |
 
 8ceed0d missed "321L ... unless there are more sections than the slots": it dropped the condition (hard max 1).
+| feat/count-rule (13 notes) | 13/13 |
