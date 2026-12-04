@@ -1,0 +1,40 @@
+# Error analysis
+
+Every incorrect result found while building and evaluating Tessera on real data: what went wrong, what it would
+have cost, whether the AI or something else caused it, and the evidence that the fix works. Grouped by
+consequence, worst first.
+
+## Summary
+
+| # | Error | Consequence | Cause | Found by | Fixed, and how we know |
+|---|---|---|---|---|---|
+| E1 | A timetable that failed the checker could be approved as the term's official schedule | **Severe, silent:** a broken timetable published as official | Tool / logic (`db/schedules.approve` ignored the checker) | Building the Failure Matrix | Yes: `test_failures.py::test_F8_hard_a_timetable_the_checker_failed_can_never_be_approved` fails on the old code (approved, HTTP 200) and passes with the fix (refused, 422) |
+| E2 | The planning workbook reader read **no core plan and no lab lists** from the department's real workbook | **Severe, silent:** no cohort rules, so cohorts' required courses could clash with no warning | Data format (the real layout stacks the Fall and Spring blocks; the reader had only seen an invented layout) | Running the evaluation on the real 202720 workbook | Yes: on the real workbook, core-plan rows 0 → 61, lab lists 0 → 38, unplaced cells 62 → 16; `test_planning_real_layout.py` holds the real layout with invented numbers |
+| E3 | The default "labs end by 18:15" made the term impossible (graduate labs; EECE 433's 16:00-18:45 lab) | **Blocking, visible:** no timetable at all | Rule versus data: a department default that its own timetables do not follow. The department's real **Fall 2026-27** timetable runs 5 undergraduate labs 16:00-18:45 (EECE 433 and four EECE 435L sections): the checker's only objection to it | Tessera's conflict report: `NO_SOLUTION`, with that one rule as the whole conflict; then scoring the department's own timetable | Handled by a person's fix (rule limited to courses below 500; EECE 433's lab given its usual starts), recorded in every evaluation report. **Open question for the department:** is "labs end by 18:15" a real rule, or should 16:00 labs be allowed? |
+| E4 | The registrar names a lab **coordinator**, not the lab instructor | **Moderate:** wrong who-can-teach and loads for lab courses | Data (Banner) | Comparing the registrar with the department's Fall 2026-27 sheet | Mitigated: lab courses taken only from the department's sheets. Measured: the coordinator differs from the real instructor on 54 of 72 lab sections |
+| E5 | One person listed on every final-year project section (EECE 501/502) | **Moderate:** one professor appears to teach ~50 sections a term | Data (coordination, not teaching) | A profile with 111 sections | Mitigated: 501/502 left out of loads and preferences (97 sections) |
+| E6 | Names written "First Last", "Last First", or two people in one cell, split one person into two profiles | **Moderate:** a professor's history split, preferences weaker or wrong | Data (inconsistent name formats) | Spot-checking profiles against a separate count | Fixed in `history.py`: 72 → 66 people after merging; 5 professors checked against an independent count |
+| E7 | Our own analysis first said the registrar's lecturer was wrong on 43 of 190 rows | **Low, but it shaped a decision** (whether the older registrar years can be trusted) | Human analysis error: recitation, lab and active-learning rows were counted as lectures | Rechecking on lecture rows only | Corrected: the registrar matches the department on **228 of 231** lecture sections; the two older years are kept |
+| E8 | "Try every preference as a hard rule" also hardened the two rules that can only be soft (full-timers first; MWF/TR balance), so with the department defaults approved that solve stopped with *invalid input* | **Blocking, visible:** the assistant's "run a solve" and the Fix button's fallback gave no timetable | Tool / logic (`core/solve.solve_preferences_first` hardened every soft rule, ignoring the soft-only list) | The browser check (`eval/ui_check.py`): the screenshot showed "Fix these first: D1 … is always soft" instead of a timetable | Yes: soft-only rules stay soft. `test_failures.py::test_F_found_preferences_first_keeps_soft_only_defaults_soft` fails on the old code (INVALID_INPUT) and passes with the fix; the rerun browser check shows a solved, checker-passed timetable |
+
+## By cause
+
+- **AI (agent) mistakes:** none found yet. The AI has not yet been run on the department's real notes; that
+  run (with its traces and cost) is pending and will be added here, with each wrong reading traced to its cause.
+- **Tool and logic faults:** E1 (approval), E2 (reader), E8 (soft-only rules hardened).
+- **Data faults:** E4, E5, E6. They come from how the registrar records people, so the fix is in how Tessera
+  reads the data, not in the data.
+- **Rule versus data conflicts:** E3. Neither is wrong on its own; Tessera's job is to show the conflict
+  precisely, and it did.
+- **Our own analysis:** E7.
+
+## What this changed
+
+- Approval now requires the independent checker to pass (E1).
+- Rules that can only be soft are never turned into hard rules (E8); the browser check now runs a real solve as
+  part of its setup, so a solve that stops with invalid input is seen on screen.
+- Every reader is tested on the department's real layout, with invented numbers, not only on a layout we made
+  up (E2).
+- The history baseline uses lecture rows only, takes lab courses from the department's sheets, and leaves out
+  project courses (E4, E5); names are matched across formats (E6).
+- Evaluation reports record every fix a person applied (E3), so the results can be reproduced and judged.

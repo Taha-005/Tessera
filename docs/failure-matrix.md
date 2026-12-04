@@ -1,0 +1,78 @@
+# Failure Matrix
+
+How Tessera behaves when something goes wrong: what triggers each failure, how it is detected, what the system
+does (retry, fallback or stop), what the user sees, and what is left in storage afterwards. Every row is backed
+by a test that checks the final state, not just the error.
+
+- **Verified on:** branch `docs/failure-matrix` (from `main` at `da6eb29`), 2026-12-04.
+- **Rerun every test cited here** (from `prototype/tessera_core/`; test paths below are relative to that folder):
+  `python -m pytest -q tests/test_failures.py` plus the tests named in each row, or the full suite
+  `python -m pytest -q tests` (429 passed, 2 skipped: the 2 need real department data that is never committed).
+- **Data:** all tests use invented names and courses. The AI provider is replaced by a fake client: no key, no cost.
+
+## The matrix
+
+| # | Failure | Trigger | Detection | Handling | User sees | Final state | Evidence (tests) |
+|---|---|---|---|---|---|---|---|
+| F1 | The AI's proposed rules are invalid | Unknown rule type, unknown professor or course, wrong parameters | `agent/input_check.py` validates every proposal | One repair round: the errors go back to the AI. Still invalid: rejected, never stored | Rejected proposals listed with the reason ("unknown instructor") | No invalid rule stored; approved rules untouched | `test_agent.py::test_bad_output_gets_one_repair_round`, `::test_still_bad_after_repair_is_rejected_not_used`; `test_api.py::test_checker_rejected_proposals_are_shown_not_stored` |
+| F2 | The AI service is down, or answers with something unreadable | No key, provider outage, HTTP error, prose instead of JSON | `OpenRouterLLM` raises `LLMError`; `parse_json` rejects non-JSON | Stop the AI step. Everything else keeps working: rules by hand, solving, deterministic explanations | HTTP 503: "The language model … You can still add rules by hand and solve." | Rules, notes and timetable unchanged | `test_api.py::test_llm_down_still_solves_and_explains_without_it`; `test_failures.py::test_F2_ai_unreadable_answer_is_handled_like_a_failure`; **harder variation:** `::test_F2_hard_ai_fails_midway_through_a_reread_and_nothing_changes` |
+| F3 | Temporary network problem or rate limit at the AI provider | Connection reset, timeout, HTTP 429 / 5xx | The client catches the error per attempt | Retried up to 2 more times, waiting 1 s then 2 s (3 tries in all). A wrong key or bad request (400/401/402/403) is not retried | Nothing if a retry succeeds; otherwise the F2 message | Every call recorded in `llm_call`, failures included, with the retry count | `test_failures.py::test_F3_temporary_network_errors_are_retried_then_succeed`, `::test_F3_rate_limit_is_retried_but_a_bad_key_is_not` |
+| F4 | A professor named in the notes is unclear | A shared surname ("Rizzo"), an unknown name after a title | `Pseudonyms.scan` before any AI call | Nothing is sent. A question is asked; the answer (or "skip") is put into the notes | A question: "which Rizzo?" with the candidates | Notes kept; nothing sent to the AI | `test_names.py::test_ambiguous_name_becomes_a_question`, `::test_api_asks_about_unclear_names_before_calling_the_llm` |
+| F5 | A real name is about to be sent to the AI provider | A name that cannot be replaced by one code, or a name in text the code marks "trusted" | `PrivateLLM` checks every outgoing message for real names | Refused before sending | F2 message ("not sent: 1 professor name(s) could not be hidden") | **Nothing left the machine** (the provider client was never called) | `test_failures.py::test_F5_a_name_that_cannot_be_hidden_is_refused_and_nothing_is_sent`; `test_names.py::test_no_real_name_is_sent_and_answers_are_mapped_back` |
+| F6 | An AI proposal is wrong in meaning but valid in form | E.g. the right professor with the wrong days | Not detectable by code: this is what human approval is for | Every AI proposal is pending; only approved rules reach the solver | The proposal waits in the review list | Solving ignores pending rules | `test_api.py::test_agent_proposals_are_pending_and_not_solved` |
+| F7 | No timetable satisfies the approved rules | Conflicting rules, or an impossible offering | CP-SAT proves infeasibility | The smallest conflicting set of rules is computed; the AI explains it; only fixes the solver has proven are offered | "No solution", the conflicting rules, proven fixes | Previous drafts kept; nothing approved | `test_api.py::test_llm_down_still_solves_and_explains_without_it`, `::test_proven_reassignment_fixes_and_resolves`; `test_core.py::test_prefs_first_hard_conflict_is_still_no_solution` |
+| F8 | The solver's timetable breaks a hard rule | A solver or translation bug | The independent checker (`core/checker.py`, shares no code with the solver) | Shown as FAIL with the problems. **A FAIL (or never-checked) timetable cannot be approved** | "checker FAIL" and up to 5 problems; approval refused with the reason | Draft stays a draft; the term's approved timetable unchanged; no approval logged | `test_core.py::test_checker_catches_a_bad_timetable`; **harder variation:** `test_failures.py::test_F8_hard_a_timetable_the_checker_failed_can_never_be_approved` |
+| F9 | The term or a rule is malformed | Duplicate ids, unknown references, bad parameters | Input check before solving | Nothing is solved | `INVALID_INPUT` with the list of errors | Nothing changed | `test_core.py::test_bad_input_is_rejected_before_solving`, `::test_duplicate_ids_rejected` |
+| F10 | The solver runs out of time before finding any timetable | Time limit too short for the term | CP-SAT status UNKNOWN | Stop; suggest a longer limit. No empty draft is saved | "time limit reached before any timetable was found; try a longer limit" | The last good timetable stays in Saved drafts; one click (Use) restores it | `test_failures.py::test_F10_solver_time_out_is_shown_and_the_last_good_timetable_can_be_restored`; `test_db_drafts.py::test_a_failed_solve_stays_in_the_entry` |
+| F11 | Two people edit the same term | A second tab saves from an older version | Version number on every save | The stale save is refused; a tab's own rapid autosaves never conflict | HTTP 409 "someone else changed this term; reload" with a Reload button | The other person's change is kept | `test_db_workspace.py::test_second_tab_with_an_old_version_gets_409_and_nothing_changes`, `::test_twenty_rapid_saves_from_one_tab_never_conflict` |
+| F12 | A department file is wrong or an import fails halfway | Missing column, nonsense time, an error mid-import | The reader validates before saving; one transaction per import | Refused with the column or row named; a failure rolls everything back | The problem list in the preview, or HTTP 422 naming the column | Nothing half-written; only the document's "failed" status is kept | `test_db_faculty.py::test_missing_column_refuses_the_file`; `test_db_catalogue.py::test_wrong_columns_refused`; `test_db_b7.py::test_a_converted_time_that_makes_no_sense_is_refused`; `test_db_logs.py::test_failed_import_leaves_only_the_failed_status`, `::test_failed_change_leaves_no_log_row` |
+| F13 | A crafted or unsuitable upload | Wrong type, over 10 MB, a name like `../../x.csv` | Checked on upload | Refused; files are stored under an id, never under the uploaded name | HTTP 422 with the reason | No file written outside the files folder; no row for a refused file | `test_db_documents.py::test_wrong_type_refused`, `::test_too_big_refused`, `::test_path_in_name_cannot_escape`, `::test_failed_row_leaves_no_file` |
+| F14 | The term is switched while a solve or card reading runs | Picking another term mid-job | The store knows a job is running | Refused until the job ends | HTTP 422 | The job writes into the term it started on | `test_db_workspace.py::test_term_cannot_switch_while_solving` |
+
+## Harder variations (verified final state, safe recovery, no side effects)
+
+**F2-hard: the AI fails in the middle of a re-reading.** The term already holds an approved rule (by hand), a
+pending proposal from an earlier reading, and a solved timetable. A second reading fails at the provider (HTTP
+500). The test checks that the user gets the 503 message; that **every rule (approved and pending), the
+timetable, and the newly typed notes are exactly as before**; that the failed call is recorded in `llm_call` with
+its error; and that the next reading works normally (recovery).
+
+**F8-hard: a timetable the checker failed is approved.** A draft whose independent check failed (e.g. a solver
+bug), and a draft that was never checked, are both refused with the reason. The test checks that **both stay
+drafts, the term's approved timetable is unchanged, and no approval is written to the change log**. It also
+checks the legitimate paths still work: a timetable that passed is approved, and the department's own schedule
+(a reference, not solver output) can still be approved.
+
+## Found while building this matrix
+
+**Approval ignored the checker (fixed).** Before this branch, `db/schedules.approve` locked any draft as the
+term's official timetable without looking at the checker's result, so a timetable marked FAIL on screen could
+be approved. The fix: a Tessera timetable is approved only if the checker passed. Regression proof: with the old
+`db/schedules.py` restored, `test_F8_hard…` fails (the FAIL draft is approved, HTTP 200 instead of 422); with the
+fix it passes.
+
+**The name-leak refusal had no test.** `PrivateLLM` refused to send names it could not hide, but no test
+checked it. `test_F5…` now does, for both ways a name could slip through.
+
+**Soft-only rules were hardened (fixed).** The browser check's screenshot showed "Fix these first: D1
+fulltime_first is always soft" instead of a timetable. "Try every preference as hard" (used by the assistant's
+solve and by Fix when there is no A/B comparison) hardened the full-timers-first and MWF/TR-balance defaults,
+which the input check accepts only as soft. `test_F_found_preferences_first_keeps_soft_only_defaults_soft`
+fails on the old `core/solve.py` and passes with the fix. See error analysis E8.
+
+**Two of the matrix rows were also checked in a real browser.** `eval/ui_check.py` drives the built app in
+Chrome: a stale second tab gets "Your last change was not saved" with Reload (F11), and Approve on a draft the
+checker failed is refused on screen while the approved timetable stays unchanged (F8-hard). Results and
+screenshots: `reports/ui/`.
+
+## Limits of this matrix
+
+- **What the screen shows is checked through the API**, not in a browser: tests confirm the status code and
+  message the UI displays, not the rendering.
+- **Names shorter than 3 letters are not hidden** (`agent/names.py`, so that short test ids stay readable). Today
+  every 2-letter surname word in the department's data is a particle of a longer surname ("El …", "Al …"),
+  whose main part is hidden. A future 2-letter surname would not be. This is listed as a residual risk in the
+  threat model.
+- **Deliberate attacks** (prompt injection in notes, cards or the assistant chat, key leaks, unauthorised users)
+  are in the threat model, [`threat-model.md`](threat-model.md), with their own tests in `tests/test_threats.py`.
+- **Every test cited here must exist:** `tests/test_docs_references.py` fails CI if one is renamed or deleted.

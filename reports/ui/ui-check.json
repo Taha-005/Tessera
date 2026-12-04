@@ -1,0 +1,12 @@
+{
+ "stale_tab": {
+  "banner": "someone else changed this term. Your last change was not saved.",
+  "reload_button": true,
+  "after_reload_shows_other_tab": true
+ },
+ "approval_refused": {
+  "message": "version 2 of 202710 cannot be approved: the checker found problems: A3 teaches two meetings at once (MWF 08:00). Solve again and approve a timetable that passes the checker.",
+  "still_draft": true,
+  "approved_unchanged": true
+ }
+}

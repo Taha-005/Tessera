@@ -1,0 +1,480 @@
+{
+ "about": "FRESH set, written after the simple parser was frozen (see the parser fingerprint in the report): natural phrasings, not tuned to either design. Same invented term as notes_cases.json.",
+ "term": {
+  "term": "Agent evaluation term (invented)",
+  "slot_kinds": {
+   "MWF": {
+    "day_patterns": [
+     "MWF"
+    ],
+    "minutes": 50,
+    "starts": [
+     "08:00",
+     "09:00",
+     "10:00",
+     "11:00",
+     "12:00",
+     "13:00",
+     "14:00",
+     "15:00",
+     "16:00"
+    ]
+   },
+   "TR": {
+    "day_patterns": [
+     "TR"
+    ],
+    "minutes": 75,
+    "starts": [
+     "08:00",
+     "09:30",
+     "11:00",
+     "12:30",
+     "14:00",
+     "15:30"
+    ]
+   },
+   "LAB": {
+    "day_patterns": [
+     "M",
+     "T",
+     "W",
+     "R",
+     "F"
+    ],
+    "minutes": 165,
+    "starts": [
+     "08:00",
+     "11:00",
+     "14:00"
+    ]
+   }
+  },
+  "courses": [
+   {
+    "id": "EECE 210",
+    "component": "lecture",
+    "slot_kinds": [
+     "MWF",
+     "TR"
+    ],
+    "sections": [
+     {
+      "id": "EECE 210-1",
+      "instructor": "Okafor"
+     },
+     {
+      "id": "EECE 210-2",
+      "instructor": "Moreau"
+     }
+    ]
+   },
+   {
+    "id": "EECE 230",
+    "component": "lecture",
+    "slot_kinds": [
+     "MWF",
+     "TR"
+    ],
+    "sections": [
+     {
+      "id": "EECE 230-1",
+      "instructor": "Lindqvist"
+     },
+     {
+      "id": "EECE 230-2",
+      "instructor": "Takeda"
+     }
+    ]
+   },
+   {
+    "id": "EECE 310",
+    "component": "lecture",
+    "slot_kinds": [
+     "MWF",
+     "TR"
+    ],
+    "sections": [
+     {
+      "id": "EECE 310-1",
+      "instructor": "Brennan"
+     }
+    ]
+   },
+   {
+    "id": "EECE 320",
+    "component": "lecture",
+    "slot_kinds": [
+     "MWF",
+     "TR"
+    ],
+    "sections": [
+     {
+      "id": "EECE 320-1",
+      "instructor": "Okafor"
+     },
+     {
+      "id": "EECE 320-2",
+      "instructor": "Castillo"
+     }
+    ]
+   },
+   {
+    "id": "EECE 330",
+    "component": "lecture",
+    "slot_kinds": [
+     "MWF",
+     "TR"
+    ],
+    "sections": [
+     {
+      "id": "EECE 330-1",
+      "instructor": "Vardanyan"
+     },
+     {
+      "id": "EECE 330-2",
+      "instructor": "Novak A."
+     }
+    ]
+   },
+   {
+    "id": "EECE 370",
+    "component": "lecture",
+    "slot_kinds": [
+     "MWF",
+     "TR"
+    ],
+    "sections": [
+     {
+      "id": "EECE 370-1",
+      "instructor": "Novak I."
+     }
+    ]
+   },
+   {
+    "id": "EECE 380",
+    "component": "lecture",
+    "slot_kinds": [
+     "MWF",
+     "TR"
+    ],
+    "sections": [
+     {
+      "id": "EECE 380-1",
+      "instructor": "Takeda"
+     },
+     {
+      "id": "EECE 380-2",
+      "instructor": "Vardanyan"
+     }
+    ]
+   },
+   {
+    "id": "EECE 310L",
+    "component": "lab",
+    "slot_kinds": [
+     "LAB"
+    ],
+    "sections": [
+     {
+      "id": "EECE 310L-1",
+      "instructor": "Castillo"
+     }
+    ]
+   }
+  ],
+  "instructors": [
+   "Okafor",
+   "Moreau",
+   "Lindqvist",
+   "Takeda",
+   "Brennan",
+   "Castillo",
+   "Vardanyan",
+   "Novak A.",
+   "Novak I."
+  ]
+ },
+ "cases": [
+  {
+   "id": "f-keep-off",
+   "kind": "days, said negatively",
+   "note": "Please keep Takeda off Mondays and Fridays; Tue/Thu works best for her.",
+   "expected": [
+    {
+     "type": "instructor_days",
+     "hard": true,
+     "params": {
+      "instructor_id": "Takeda",
+      "allowed_patterns": [
+       "TR"
+      ]
+     },
+     "match": [
+      "instructor_id",
+      "allowed_patterns"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "f-mornings-only",
+   "kind": "latest time, with a reason",
+   "note": "Moreau: mornings only this term (she picks up her kids at 1).",
+   "expected": [
+    {
+     "type": "instructor_time_window",
+     "hard": true,
+     "params": {
+      "instructor_id": "Moreau",
+      "latest": "13:00"
+     },
+     "match": [
+      "instructor_id"
+     ],
+     "has": [
+      "latest"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "f-wed-afternoons",
+   "kind": "blocked time in words",
+   "note": "Brennan won't be on campus Wednesday afternoons.",
+   "expected": [
+    {
+     "type": "instructor_blocked",
+     "hard": true,
+     "params": {
+      "instructor_id": "Brennan",
+      "days": "W",
+      "start": "12:00"
+     },
+     "match": [
+      "instructor_id",
+      "days"
+     ],
+     "has": [
+      "start",
+      "end"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "f-two-sections",
+   "kind": "course count, bare number",
+   "note": "Give Castillo two 320 sections, not more.",
+   "expected": [
+    {
+     "type": "teach_count",
+     "hard": true,
+     "params": {
+      "instructor_id": "Castillo",
+      "course_id": "EECE 320"
+     },
+     "match": [
+      "instructor_id",
+      "course_id"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "f-max-one",
+   "kind": "load in words",
+   "note": "Vardanyan is on a reduced load: one class max.",
+   "expected": [
+    {
+     "type": "max_load",
+     "hard": true,
+     "params": {
+      "instructor_id": "Vardanyan",
+      "max": 1
+     },
+     "match": [
+      "instructor_id",
+      "max"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "f-no-earlier",
+   "kind": "earliest, unusual phrase",
+   "note": "Lindqvist asked to start no earlier than 11.",
+   "expected": [
+    {
+     "type": "instructor_time_window",
+     "hard": true,
+     "params": {
+      "instructor_id": "Lindqvist",
+      "earliest": "11:00"
+     },
+     "match": [
+      "instructor_id",
+      "earliest"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "f-window",
+   "kind": "earliest and latest together",
+   "note": "Okafor can do 9:30 at the earliest and is gone by 3:30.",
+   "expected": [
+    {
+     "type": "instructor_time_window",
+     "hard": true,
+     "params": {
+      "instructor_id": "Okafor",
+      "earliest": "09:30",
+      "latest": "15:30"
+     },
+     "match": [
+      "instructor_id",
+      "earliest",
+      "latest"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "f-not-mwf",
+   "kind": "days by exclusion",
+   "note": "Nothing for Novak I. on MWF please.",
+   "expected": [
+    {
+     "type": "instructor_days",
+     "hard": true,
+     "params": {
+      "instructor_id": "Novak I.",
+      "allowed_patterns": [
+       "TR"
+      ]
+     },
+     "match": [
+      "instructor_id",
+      "allowed_patterns"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "f-two-prefs",
+   "kind": "two soft preferences",
+   "note": "Brennan prefers TR; Takeda prefers MWF.",
+   "expected": [
+    {
+     "type": "instructor_days",
+     "hard": false,
+     "params": {
+      "instructor_id": "Brennan",
+      "allowed_patterns": [
+       "TR"
+      ]
+     },
+     "match": [
+      "instructor_id",
+      "allowed_patterns"
+     ]
+    },
+    {
+     "type": "instructor_days",
+     "hard": false,
+     "params": {
+      "instructor_id": "Takeda",
+      "allowed_patterns": [
+       "MWF"
+      ]
+     },
+     "match": [
+      "instructor_id",
+      "allowed_patterns"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "f-labs-end",
+   "kind": "department rule for labs",
+   "note": "Labs must be finished by 6:15pm.",
+   "expected": [
+    {
+     "type": "component_time_window",
+     "hard": true,
+     "params": {
+      "component": "lab",
+      "latest": "18:15"
+     },
+     "match": [
+      "component",
+      "latest"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "f-course-tr",
+   "kind": "course days, slash",
+   "note": "EECE 380 sections should all be on Tuesday/Thursday.",
+   "expected": [
+    {
+     "type": "course_days",
+     "hard": true,
+     "params": {
+      "course_id": "EECE 380",
+      "allowed_patterns": [
+       "TR"
+      ]
+     },
+     "match": [
+      "course_id",
+      "allowed_patterns"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "f-anything",
+   "kind": "no constraint",
+   "note": "Moreau is fine with anything this term.",
+   "expected": []
+  },
+  {
+   "id": "f-unclear",
+   "kind": "unclear name",
+   "note": "Novak needs Fridays off.",
+   "expected": [],
+   "expect_question": true
+  },
+  {
+   "id": "f-retracted",
+   "kind": "retracted request",
+   "note": "Takeda: TR only. Actually scratch that, she's flexible now.",
+   "expected": []
+  },
+  {
+   "id": "f-not-at-8",
+   "kind": "earliest by exclusion",
+   "note": "Castillo can't teach at 8am.",
+   "expected": [
+    {
+     "type": "instructor_time_window",
+     "hard": true,
+     "params": {
+      "instructor_id": "Castillo",
+      "earliest": "09:00"
+     },
+     "match": [
+      "instructor_id"
+     ],
+     "has": [
+      "earliest"
+     ]
+    }
+   ]
+  }
+ ]
+}

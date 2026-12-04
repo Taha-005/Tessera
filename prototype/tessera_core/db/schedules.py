@@ -185,6 +185,13 @@ def approve(s: Session, version_id: int, user_id: int | None = None) -> Schedule
     v = _version(s, version_id)
     if v.status == "approved":
         raise Refused(f"version {v.number} of {v.term_id} is already approved")
+    # A Tessera timetable is approved only if the independent checker passed it. The department's own
+    # schedules (origin "department") are references, not solver output, so they are not checked here.
+    if v.origin == "tessera" and not (isinstance(v.check, dict) and v.check.get("passed") is True):
+        problems = (v.check or {}).get("problems") if isinstance(v.check, dict) else None
+        why = "the checker found problems: " + "; ".join(problems[:3]) if problems else "it was never checked"
+        raise Refused(f"version {v.number} of {v.term_id} cannot be approved: {why}. Solve again and approve "
+                      "a timetable that passes the checker.")
     before = changes.row(v)
     v.status, v.approved_at, v.approved_by = "approved", now_iso(), user_id
     s.flush()

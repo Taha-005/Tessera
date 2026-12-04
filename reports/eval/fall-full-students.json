@@ -1,0 +1,158 @@
+{
+ "term": "Fall 2026-27",
+ "season": "fall",
+ "commit": "da6eb29+uncommitted",
+ "inputs": {
+  "target": [
+   "eece_fall_2026-27.csv",
+   "601f47ccb6e44220"
+  ],
+  "previous": [
+   "eece_fall_2025-26.csv",
+   "22462e1cc748c488"
+  ],
+  "workbook": [
+   "60541728-Scheduling_202720sent_to_team_1.12.26.xlsx",
+   "3e6de00a3750e27a"
+  ],
+  "baseline": [
+   "card_baseline.json",
+   "eead923c1a2db961"
+  ],
+  "baseline_terms": [
+   "Fall 2024-25",
+   "Spring 2024-25",
+   "Fall 2025-26",
+   "Spring 2025-26"
+  ],
+  "held_out": [
+   "Fall 2026-27",
+   "Spring 2026-27"
+  ],
+  "faculty": null
+ },
+ "fix_applied_to_both": "lab_end limited to courses below 500, like lecture_end: graduate labs (e.g. EECE 661, 17:00-19:45) have only evening slots, so the default as seeded makes the term impossible",
+ "fix_full_task_only": "undergraduate lab parts that kept only last year's starts, all ending after 18:15 (e.g. EECE 433's 16:00-18:45 lab in Spring 2025-26), get the slot kind's usual starts: last year's structure conflicts with the department's own 'labs end by 18:15' default (found by Tessera: NO_SOLUTION with that default as the whole conflict)",
+ "freed_parts": {
+  "full": []
+ },
+ "department": {
+  "status": "DEPARTMENT",
+  "seconds": null,
+  "checker_passed": false,
+  "hard_violations": 5,
+  "cohorts": 12,
+  "cohorts_clash_free": 12,
+  "overlapping_section_pairs": 34,
+  "expected_students_in_a_clash": 73.5,
+  "preferences": 31,
+  "preferences_met": 25,
+  "hard_card_rules_broken": 0,
+  "department_time_rules_broken": {
+   "lab_end": 5
+  },
+  "lectures": 90,
+  "mwf_share_pct": 51,
+  "undergrad_lectures_ending_after_17": 0,
+  "eece210_lecture_ends": {
+   "08:50": 3,
+   "09:50": 3,
+   "10:50": 1
+  },
+  "lecturers": 47,
+  "no_teacher": 0
+ },
+ "runs": [
+  {
+   "task": "full",
+   "mode": "students",
+   "limit": 120.0,
+   "seed": 1,
+   "status": "SOLVED_TIME_LIMIT",
+   "seconds": 121.3,
+   "checker_passed": true,
+   "hard_violations": 0,
+   "cohorts": 12,
+   "cohorts_clash_free": 12,
+   "overlapping_section_pairs": 0,
+   "expected_students_in_a_clash": 0,
+   "preferences": 30,
+   "preferences_met": 26,
+   "hard_card_rules_broken": 0,
+   "department_time_rules_broken": {},
+   "lectures": 95,
+   "mwf_share_pct": 59,
+   "undergrad_lectures_ending_after_17": 0,
+   "eece210_lecture_ends": {
+    "08:50": 3,
+    "09:15": 2,
+    "09:50": 2,
+    "10:45": 3,
+    "10:50": 2
+   },
+   "lecturers": 43,
+   "no_teacher": 0
+  },
+  {
+   "task": "full",
+   "mode": "students",
+   "limit": 120.0,
+   "seed": 2,
+   "status": "SOLVED_TIME_LIMIT",
+   "seconds": 120.92,
+   "checker_passed": true,
+   "hard_violations": 0,
+   "cohorts": 12,
+   "cohorts_clash_free": 12,
+   "overlapping_section_pairs": 0,
+   "expected_students_in_a_clash": 0,
+   "preferences": 30,
+   "preferences_met": 22,
+   "hard_card_rules_broken": 0,
+   "department_time_rules_broken": {},
+   "lectures": 95,
+   "mwf_share_pct": 60,
+   "undergrad_lectures_ending_after_17": 0,
+   "eece210_lecture_ends": {
+    "08:50": 3,
+    "09:15": 2,
+    "09:50": 2,
+    "10:45": 2,
+    "10:50": 3
+   },
+   "lecturers": 43,
+   "no_teacher": 0
+  },
+  {
+   "task": "full",
+   "mode": "students",
+   "limit": 120.0,
+   "seed": 3,
+   "status": "SOLVED_TIME_LIMIT",
+   "seconds": 121.15,
+   "checker_passed": true,
+   "hard_violations": 0,
+   "cohorts": 12,
+   "cohorts_clash_free": 12,
+   "overlapping_section_pairs": 0,
+   "expected_students_in_a_clash": 0,
+   "preferences": 30,
+   "preferences_met": 25,
+   "hard_card_rules_broken": 0,
+   "department_time_rules_broken": {},
+   "lectures": 95,
+   "mwf_share_pct": 55,
+   "undergrad_lectures_ending_after_17": 0,
+   "eece210_lecture_ends": {
+    "08:50": 3,
+    "09:15": 3,
+    "09:50": 2,
+    "10:45": 2,
+    "10:50": 2
+   },
+   "lecturers": 43,
+   "no_teacher": 0
+  }
+ ],
+ "command": "python eval/harness.py --term-label Fall 2026-27 --season fall --target /home/claude/inspect/zip/with_restrictions/eece_fall_2026-27.csv --previous /home/claude/inspect/zip/with_restrictions/eece_fall_2025-26.csv --workbook /mnt/user-data/uploads/60541728-Scheduling_202720sent_to_team_1.12.26.xlsx --baseline /home/claude/profiles/holdout/card_baseline.json --tasks full --modes students --limits 120 --seeds 1 2 3 --private-out /home/claude/evalrun/private/fall-full-students.json --public-out /home/claude/tessera/reports/eval/fall-full-students.json"
+}
