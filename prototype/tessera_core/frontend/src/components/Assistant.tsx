@@ -208,8 +208,10 @@ function Message({ m, pending }: { m: Msg; pending?: boolean }) {
 function Proposal({ id, p }: { id: string; p: NonNullable<Msg['proposal']> }) {
   const apply = useChange()
   const dismiss = useChange()
-  const [on, setOn] = useState<Set<string>>(() => new Set(p.changes.filter((c) => c.ok).map((c) => c.id)))
+  // nothing is ticked at first: a person ticks what to apply (or "Tick all")
+  const [on, setOn] = useState<Set<string>>(() => new Set())
   const open = p.status === 'open'
+  const ready = p.changes.filter((c) => c.ok)
   // unticking a change unticks what needs it; ticking one ticks what it needs
   const toggle = (c: Change) => {
     const next = new Set(on)
@@ -259,6 +261,9 @@ function Proposal({ id, p }: { id: string; p: NonNullable<Msg['proposal']> }) {
             onClick={() => apply.mutate(() => api.POST('/api/assistant/apply', { body: { message_id: id, change_ids: p.changes.filter((c) => on.has(c.id)).map((c) => c.id) } }))}>
             {apply.isPending ? 'Applying…' : `Apply ${on.size} of ${p.changes.length}`}
           </button>
+          {ready.length > 1 && (on.size < ready.length
+            ? <button className="btn" onClick={() => setOn(new Set(ready.map((c) => c.id)))}>Tick all ({ready.length})</button>
+            : <button className="btn" onClick={() => setOn(new Set())}>Untick all</button>)}
           <button className="btn-link" onClick={() => dismiss.mutate(() => api.POST('/api/assistant/dismiss/{message_id}', { params: { path: { message_id: id } } }))}>Dismiss</button>
           {apply.isError && <span className="text-[11px] text-brand">{apply.error.message}</span>}
         </div>
