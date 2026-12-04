@@ -26,6 +26,16 @@ test('an answer for another term marks the page stale instead of following it', 
   assert.equal(s.headers()['X-Workspace-Term'], '202810')
 })
 
+test("this tab's own term switch is followed, not taken as another window's", () => {
+  const s = new WorkspaceSync('tab-a')
+  s.answered('GET', '/api/workspace', '202710', 4)
+  s.answered('PUT', '/api/db/terms/current', '202810', 0)
+  assert.equal(s.stale, null)
+  assert.deepEqual([s.term, s.version], ['202810', 0])
+  s.answered('GET', '/api/workspace', '202710', 4)  // then another window switched back
+  assert.notEqual(s.stale, null)
+})
+
 test('20 rapid autosaves: one in flight at a time, only the first and the latest are sent, all settle', async () => {
   const q = new SaveQueue()
   const sent: string[] = []
