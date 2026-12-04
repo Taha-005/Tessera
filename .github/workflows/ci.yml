@@ -37,9 +37,10 @@ jobs:
       - name: Tests
         run: python -m pytest -q tests
 
-      # TODO: once db/ is on main (PR "Database: reference data, ..."), add:
-      #   - name: Migrations on a fresh database
-      #     run: alembic -c db/alembic.ini upgrade head
+      - name: Migrations on a fresh database
+        run: |
+          alembic -c db/alembic.ini upgrade head
+          alembic -c db/alembic.ini check
 
       - name: Files under data/raw are still git-ignored
         working-directory: .
