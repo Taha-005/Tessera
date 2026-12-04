@@ -208,3 +208,6 @@ One line each: the choice, then why. Newest stage last.
 - `usage`, `llm_log` and `llm_sent` are no longer stored in new entries. An entry stored before keeps those keys exactly as they were stored (the old totals are history), even when it is saved again; the in-memory counters the app still updates are never written.
 - The usage the app shows (`Workspace.usage`, same fields and shape) is computed from `llm_call` for the term: calls and seconds of the calls that answered, tokens and cost of all calls (a failed call costs nothing but may have used tokens), plus an old entry's stored totals. Any database error shows the in-memory counters instead (the view never fails on that line).
 - `llm_log` and `llm_sent` were never part of the API response; their content is in `llm_call` (step, model, seconds, tokens, cost, masked text) from B6 on.
+
+## Finishing Part B (PR 2)
+- CI also runs on pull requests whose base is a `feat/**` branch, so PR 2 (base `feat/database` while PR 1 is open) gets the same `backend` and `frontend` checks; pushes still only run on `main`.
