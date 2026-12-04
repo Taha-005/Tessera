@@ -24,3 +24,10 @@ __pycache__/
 agent_log.json
 result.json
 proposed_constraints.json
+
+# database (TESSERA_DB) and uploaded files (TESSERA_FILES): real data, never commit
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+/files/
