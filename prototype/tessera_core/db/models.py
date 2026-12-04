@@ -552,6 +552,17 @@ class LlmCall(Base):
     )
 
 
+class LlmCallCode(Base):
+    """B6: which professor code (P01...) an LLM call's masked text held, and the person it stood for. Kept
+    here only: the provider only ever saw the code. Add-only, like llm_call."""
+
+    __tablename__ = "llm_call_code"
+    call_id: Mapped[int] = mapped_column(ForeignKey("llm_call.id"), primary_key=True)
+    code: Mapped[str] = mapped_column(Text, primary_key=True)
+    person_id: Mapped[int | None] = mapped_column(ForeignKey("person.id"), index=True)  # None: no person matched
+    __table_args__ = (CheckConstraint("code GLOB 'P[0-9]*'", name="code"),)
+
+
 LOG_TRIGGERS = [
     f"""CREATE TRIGGER {t}_add_only_{op.lower()} BEFORE {op} ON {t}
        BEGIN SELECT RAISE(ABORT, '{t} is add-only: rows cannot be changed or deleted'); END"""

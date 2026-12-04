@@ -223,7 +223,8 @@ from concurrent.futures import ThreadPoolExecutor  # noqa: E402
 
 from agent.cards_read import clean_fields, prompt, repair_prompt, unasked  # noqa: E402
 from agent.llm import LLMError  # noqa: E402
-from agent.names import PrivateLLM, Pseudonyms  # noqa: E402
+from agent.names import Pseudonyms  # noqa: E402
+from db.llm_log import private_llm  # noqa: E402  (always behind PrivateLLM, recorded)
 from api.workspace import add_usage, term_raw  # noqa: E402
 from core.term import components  # noqa: E402
 
@@ -368,7 +369,7 @@ def _read_batch(app, names: list[str]) -> None:
         return
 
     def call(items, repair_errors=None):
-        llm = PrivateLLM(app.state.llm_factory(), hide)
+        llm = private_llm(app, hide)
         try:
             msgs = (repair_prompt(_sent(items[0]), repair_errors, courses)
                     if repair_errors else prompt([_sent(i) for i in items], courses))

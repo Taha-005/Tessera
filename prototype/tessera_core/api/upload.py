@@ -15,11 +15,12 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from agent.llm import LLMError
-from agent.names import PrivateLLM, Pseudonyms
+from agent.names import Pseudonyms
 from api import models as m
 from api.workspace import AUB_SLOTS, normalize_offering, term_raw, view
 from core.registrar import display_names, person_key
 from core.table_reader import COURSE_FIELDS, PROF_FIELDS, course_code, guess, person, read_table, shape
+from db.llm_log import private_llm  # always behind PrivateLLM, each call recorded (B6)
 
 router = APIRouter(prefix="/api/upload")
 
@@ -49,7 +50,7 @@ def _ask_llm(req: Request, ws: dict, headers: list[str], shapes: dict[str, str])
             "sure about in 'unsure'. Return JSON: {\"kind\": \"courses\"|\"professors\", "
             "\"columns\": {\"<header>\": \"<field>\"}, \"unsure\": [\"<header>\"]}"},
            {"role": "user", "content": str({shown[h]: shapes[h] for h in headers})}]
-    llm = PrivateLLM(req.app.state.llm_factory(), hide)
+    llm = private_llm(req.app, hide)
     out = llm.chat_json(msg, step="upload_mapping")
     back = {v: k for k, v in shown.items()}
     out["columns"] = {back.get(k, k): v for k, v in (out.get("columns") or {}).items()}

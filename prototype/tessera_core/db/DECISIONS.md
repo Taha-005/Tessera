@@ -189,3 +189,12 @@ One line each: the choice, then why. Newest stage last.
 - `GET /api/db/terms/{id}/versions` adds `in_use`, `slots` (where the entry points to it) and `has_result` to each row; the old fields are unchanged.
 - Export without a version id reuses the draft already saved for the result on screen; `POST .../versions` (Save version, with a note) still always makes a new version, as before.
 - UI: "Saved drafts" (collapsed) on the Timetable tab: Use, Approve (with a confirm: approval locks it).
+
+## Data foundation B6: the assistant and AI call records
+- The assistant chat and the applied-changes log stay in the term's workspace entry (they are the term's working history, shown in the app); nothing about them moves to tables.
+- Every place the app builds its LLM client (notes reading, card reading, the explanation, column mapping on upload, the assistant through `routes._llm`) now calls one function, `db.llm_log.private_llm(app, names)`: it always returns the client behind `PrivateLLM` and attaches `db.llm_log.recorder(current term)` as `on_call`. That is a one-line change at each of the five sites in Mohamad's files (plus the import).
+- The recorder is attached only when the client takes one (`on_call`, as `OpenRouterLLM` does); a test double without it is still wrapped by `PrivateLLM` and simply not recorded.
+- New table `llm_call_code` (`call_id`, `code`, `person_id`; migration 0013), add-only through triggers like `llm_call`: one row per professor code that appears in the call's masked text, with the person it stood for (found through the term's people map, else the name as written; `null` when no person matches). A code the call did not contain is not listed.
+- The code-to-person mapping is written in the same small transaction as the call's own row, after the call; it is never part of what is sent. The text sent holds only codes (checked by `PrivateLLM`, which refuses to send a leak, and by the test).
+- Each call is recorded in its own transaction (a log, written even when the call fails), not inside the workspace save; no `change_log` row for it, as for `llm_call` itself (stage 9: logs are not logged).
+- The stage 9 line "the app is not wired to the recorder yet" is superseded by this section.
