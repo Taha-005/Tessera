@@ -562,7 +562,8 @@ def _inputs(ws: dict) -> tuple[dict, list[dict], list[str], list[str]]:
 def _run_solve(ws_term: dict, rules: list[dict], mode: str, limit: float, relaxed: list[str],
                start: dict | None = None) -> dict:
     if mode in ("weights", "students", "students_profs"):
-        res = solve(ws_term, rules, time_limit=limit, mode=mode, start=start)
+        use = without_professor_preferences(rules) if mode == "students" else rules
+        res = solve(ws_term, use, time_limit=limit, mode=mode, start=start)
         res["mode"] = mode
     else:
         res = solve_preferences_first(ws_term, rules, relaxed, time_limit=limit)
@@ -638,8 +639,8 @@ def solve_progress(req: Request) -> dict[str, Any]:
 
 
 def _solve_a(term: dict, rules: list[dict], limit: float) -> dict:
-    """A "Students first": overlaps first (pass 1), then preferences with what is left (pass 2)."""
-    res = solve(copy.deepcopy(term), rules, time_limit=limit, mode="students")
+    """A "Students first": overlaps first (pass 1), then the rest (pass 2). Professor preferences are not used."""
+    res = solve(copy.deepcopy(term), without_professor_preferences(rules), time_limit=limit, mode="students")
     res.pop("_start", None)
     return res
 
