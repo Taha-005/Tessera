@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from itertools import combinations
 
-from core.translate import below, fits_a_window
+from core.translate import allowed_starts, below, fits_a_window
 
 
 def _hm(s: str) -> int:
@@ -135,6 +135,11 @@ def check(term, constraints: list[dict], tt: dict, who: dict | None = None) -> d
                     if m.course == course and m.main and who.get(m.id) == p["instructor_id"])
             if ("exact" in p and n != p["exact"]) or ("max" in p and n > p["max"]):
                 problems.append(f"{cid}: {p['instructor_id']} teaches {n} sections of {course}")
+        if t == "allowed_starts":
+            for m in meetings.values():
+                if m.course == course and m.name == p["part"] and not allowed_starts(p, m, tt[m.id]):
+                    problems.append(f"{cid}: {m.id} at {tt[m.id].label()} is not an allowed start "
+                                    f"({p['days']} at {', '.join(p['starts'])})")
         if t == "max_parallel":
             mine = [m.id for m in meetings.values() if m.course == course]
             for d, start in {(d, tt[x].start) for x in mine for d in tt[x].days}:

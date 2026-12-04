@@ -24,7 +24,11 @@ SCHEMAS: dict[str, dict[str, bool]] = {
     "clash_exception": {"a": True, "b": True, "reason": True},
     # instructor pools (release 3)
     "teach_count": {"instructor_id": True, "course_id": True, "exact": False, "max": False},  # sections
-    "max_parallel": {"course_id": True, "max": True},  # rooms: at most max meetings of the course at once
+    "max_parallel": {"course_id": True, "max": True},
+    # a part may start only at these times on these days (the course's allowed-starts setting, per rule)
+    "allowed_starts": {"course_id": True, "part": True, "days": True, "starts": True},
+    # soft goal: the part's sections spread evenly over its allowed days and start times
+    "spread": {"course_id": True, "part": True},  # rooms: at most max meetings of the course at once
     "max_load": {"instructor_id": True, "max": True},  # taught meetings (shared lecture = 1, TA parts = 0)
     "instructor_blocked": {"instructor_id": True, "days": True, "start": True, "end": True},
     # available slots: every meeting the person teaches fits entirely inside ONE of the windows
@@ -37,8 +41,8 @@ SCHEMAS: dict[str, dict[str, bool]] = {
     # MWF / TR balance of lectures across the department: the bigger side at most max_share %
     "day_balance": {"max_share": True},
 }
-SOFT_ONLY = {"cohort_overlap", "fulltime_first", "day_balance"}
-HARD_ONLY = {"no_clash_group", "clash_exception", "teach_count", "max_load", "fixed_section", "max_parallel"}
+SOFT_ONLY = {"cohort_overlap", "fulltime_first", "day_balance", "spread"}
+HARD_ONLY = {"no_clash_group", "clash_exception", "teach_count", "max_load", "fixed_section", "max_parallel", "allowed_starts"}
 NO_CLASH_MODES = {"every_section", "at_least_one"}
 
 
@@ -142,6 +146,29 @@ def _check_components(c: dict, kinds: dict, instructors: set[str]) -> list[str]:
     return errors
 
 
+def _check_part(p: dict, raw_term: dict, where: str, errors: list[str]) -> None:
+    """allowed_starts / spread: a real part of the course; allowed_starts: days and starts the part's format has."""
+    from core.term import components
+    course = next((c for c in raw_term["courses"] if c["id"] == p.get("course_id")), None)
+    if course is None:
+        return  # "unknown course" is reported by the common check
+    part = next((x for x in components(course) if x["name"] == p.get("part")), None)
+    if part is None:
+        errors.append(f"{where}: {p.get('course_id')} has no part {p.get('part')!r} "
+                      f"(parts: {', '.join(x['name'] for x in components(course))})")
+        return
+    if "starts" not in p:
+        return
+    kinds = [raw_term["slot_kinds"][k] for k in part.get("slot_kinds") or [] if k in raw_term["slot_kinds"]]
+    days = {d for k in kinds for pat in k["day_patterns"] for d in pat}
+    grid = {s for k in kinds for s in k["starts"]}
+    if not isinstance(p.get("days"), str) or not p["days"] or set(p["days"]) - days:
+        errors.append(f"{where}: days must be letters from {''.join(d for d in 'MTWRF' if d in days)}, got {p.get('days')!r}")
+    bad = [x for x in p.get("starts") or [] if x not in grid] if isinstance(p.get("starts"), list) else ["?"]
+    if bad or not p.get("starts"):
+        errors.append(f"{where}: starts must be times of the part's format ({', '.join(sorted(grid))}), got {p.get('starts')!r}")
+
+
 def check_constraints(constraints: list[dict], raw_term: dict) -> list[str]:
     errors = []
     courses = {code for c in raw_term.get("courses", []) for code in [c["id"]] + list(c.get("also", []))}
@@ -223,6 +250,8 @@ def check_constraints(constraints: list[dict], raw_term: dict) -> list[str]:
             errors.append(f"{where}: max_share must be a whole number from 50 to 100")
         if "below_number" in p and not (isinstance(p["below_number"], int) and p["below_number"] > 0):
             errors.append(f"{where}: below_number must be a whole number, e.g. 500")
+        if t in ("allowed_starts", "spread"):
+            _check_part(p, raw_term, where, errors)
         if t == "max_parallel" and not (isinstance(p.get("max"), int) and p["max"] >= 1):
             errors.append(f"{where}: max must be a whole number >= 1")
         if t == "max_load" and not (isinstance(p.get("max"), int) and p["max"] >= 0):
