@@ -173,12 +173,12 @@ def test_a_starts_from_b_and_never_has_more_overlaps():
     start = b.pop("_start")
     assert start["hint"]["x"] and start["overlap_count"] is not None
     a = solve(copy.deepcopy(raw), rules, time_limit=10, mode="students", start=start)
-    assert a["passes"][0]["started_from"] == "B's timetable"
+    assert next(p for p in a["passes"] if p["pass"] == 1)["started_from"] == "B's timetable"
     assert a["cohort_overlap"]["pairs"] <= b["cohort_overlap"]["pairs"]
     # the cap is hard: asking for fewer overlaps than possible leaves pass 1 with no timetable
     impossible = {**start, "overlap_count": 0, "overlap": 0}
     res = solve(copy.deepcopy(raw), rules, time_limit=10, mode="students", start=impossible)
-    assert res["passes"][0]["status"] == "INFEASIBLE"
+    assert next(p for p in res["passes"] if p["pass"] == 1)["status"] == "INFEASIBLE"
 
 
 def test_b_professors_first_makes_only_professor_preferences_hard_and_reports_clashes():
@@ -210,7 +210,7 @@ def test_solve_runs_a_and_b_side_by_side_and_keeps_both_as_drafts(tmp_path, monk
     seen = []
     real_a, real_b = routes._solve_a, routes._solve_b
     monkeypatch.setattr(routes, "_solve_a", lambda t, r, lim: (seen.append("a"), real_a(t, r, 5))[1])
-    monkeypatch.setattr(routes, "_solve_b", lambda t, r, lim, rel: (seen.append("b"), real_b(t, r, 5, rel))[1])
+    monkeypatch.setattr(routes, "_solve_b", lambda t, r, lim, rel, step=None: (seen.append("b"), real_b(t, r, 5, rel, step))[1])
     c = TestClient(create_app(tmp_path / "ws.json", None))
     c.post("/api/workspace/example", json={"which": "prefs"})
     add_prof_pref(c.app.state.store.ws)
@@ -265,7 +265,7 @@ def test_b_with_fewer_conflicts_gives_a_its_timetable_in_one_time_limit(tmp_path
         spans[tag] = (t, time.time())
         return res
     monkeypatch.setattr(routes, "_solve_a", lambda t, r, lim: slow(real_a, "a", t, r, 5))
-    monkeypatch.setattr(routes, "_solve_b", lambda t, r, lim, rel: slow(real_b, "b", t, r, 5, rel))
+    monkeypatch.setattr(routes, "_solve_b", lambda t, r, lim, rel, step=None: slow(real_b, "b", t, r, 5, rel, step))
     monkeypatch.setattr(routes, "summary", lambda ws, res: {"overlaps": {"E1": 5 if res.get("tag") == "a" else 2}})
     c = TestClient(create_app(tmp_path / "ws.json", None))
     c.post("/api/workspace/example", json={"which": "prefs"})

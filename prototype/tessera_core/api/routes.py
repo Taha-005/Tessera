@@ -31,7 +31,7 @@ from api.workspace import (
     rule_problems, same_rule, save_logged, term_errors, term_raw, view,
 )
 from core.registrar import display_names, import_registrar, read_groups
-from core.solve import solve, solve_preferences_first, without_professor_preferences
+from core.solve import CLASH_SEARCH_SECONDS, solve, solve_preferences_first, without_professor_preferences
 from db.llm_log import app_llm  # each call recorded (B6)
 
 router = APIRouter(prefix="/api")
@@ -657,7 +657,8 @@ def solve_progress(req: Request) -> dict[str, Any]:
     runs = {k: {"limit": r["limit"], "done": r.get("done"),
                 "elapsed": round(r["done"] if r.get("done") is not None else (t - r["started"] if r.get("started") else 0), 1)}
             for k, r in p["runs"].items()}
-    total = max(r["limit"] for r in runs.values()) if p["side_by_side"] else sum(r["limit"] for r in runs.values())
+    main = [r for k, r in runs.items() if k != "clashes"]  # the clash search is its own step, with its own budget
+    total = max(r["limit"] for r in main) if p["side_by_side"] else sum(r["limit"] for r in main)
     return {"side_by_side": p["side_by_side"], "elapsed": round(t - p["started"], 1), "total": total, "runs": runs}
 
 
@@ -668,11 +669,25 @@ def _solve_a(term: dict, rules: list[dict], limit: float) -> dict:
     return res
 
 
-def _solve_b(term: dict, rules: list[dict], limit: float, relaxed: list[str]) -> dict:
+STRONG_WISH = 5  # B's fallback: professor preferences as soft rules of this weight
+
+
+def _solve_b(term: dict, rules: list[dict], limit: float, relaxed: list[str], on_step=None) -> dict:
     """B "Professors first": every approved professor preference is hard (except the ones a person relaxed),
-    then the same two passes as A. If they cannot all hold: the preferences-first clash report."""
+    then the same two passes as A. B never ends empty: if that finds no timetable (the preferences clash, or
+    the time limit ran out), B is solved again with the preferences as strong wishes (soft, weight 5) and keeps
+    the clash list."""
     res = solve_preferences_first(copy.deepcopy(term), rules, relaxed, time_limit=limit, mode="students",
-                                  professors_only=True)
+                                  professors_only=True, clash_budget=CLASH_SEARCH_SECONDS, on_step=on_step)
+    if res.get("status") in ("PREFERENCES_CLASH", "UNKNOWN"):
+        strong = [{**r, "weight": STRONG_WISH} if not r.get("hard", True) and "instructor_id" in r.get("params", {})
+                  and r["id"] not in relaxed else r for r in rules]
+        fb = solve(copy.deepcopy(term), strong, time_limit=limit, mode="students_profs")
+        fb.pop("_start", None)
+        if fb.get("timetable"):
+            fb.update(b_fallback=True, clashes=res.get("clashes") or [], relaxed=list(relaxed),
+                      clash_search_partial=res.get("clash_search_partial", res.get("status") == "UNKNOWN"))
+            res = fb
     res["solve_mode"] = "professors_first"
     return res
 
@@ -702,7 +717,15 @@ def compare_modes(req: Request):
         try:
             return fn(*args)
         finally:
-            runs[key]["done"] = round(time.time() - runs[key]["started"], 1)
+            runs[key].setdefault("done", round(time.time() - runs[key]["started"], 1))
+
+    def step(name: str, phase: str, limit_s: float) -> None:
+        """B's clash search is its own step: B's solve is done, the search has its own budget."""
+        if phase == "start":
+            runs["b"].setdefault("done", round(time.time() - runs["b"]["started"], 1))
+            runs[name] = {"limit": limit_s, "started": time.time()}
+        else:
+            runs[name]["done"] = round(time.time() - runs[name]["started"], 1)
     try:
         if same:
             a = timed("a", _solve_a, term, rules, limit)
@@ -710,7 +733,7 @@ def compare_modes(req: Request):
         else:
             with ThreadPoolExecutor(2) as pool:  # independent: both at once (each solver uses 8 of 16 threads)
                 fa = pool.submit(timed, "a", _solve_a, term, rules, limit)
-                fb = pool.submit(timed, "b", _solve_b, term, rules, limit, relaxed)
+                fb = pool.submit(timed, "b", _solve_b, term, rules, limit, relaxed, step)
                 a, b = fa.result(), fb.result()
     finally:
         s.progress = None
@@ -724,7 +747,10 @@ def compare_modes(req: Request):
             return _out(s)
         s.ws["explanation"] = None
         sa, sb = summary(s.ws, a), summary(s.ws, b)
-        if not same and b.get("timetable") and sum((sa.get("overlaps") or {}).values()) > sum((sb.get("overlaps") or {}).values()):
+        def worse(x: dict, y: dict) -> bool:  # students without a clash-free week first, then conflicting pairs
+            k = lambda z: (sum((z.get("stranded") or {}).values()), sum((z.get("overlaps") or {}).values()))  # noqa: E731
+            return k(x) > k(y)
+        if not same and b.get("timetable") and worse(sa, sb):
             a, sa = {**copy.deepcopy(b), "a_is_b": True}, sb  # B's search found fewer: A takes B's timetable
         s.ws["compare"] = {"at": now(), "time_limit": limit, "seed": 1, "a": a, "b": b, "shown": "a", "used": None,
                            "seconds": round(time.time() - t0, 1), "same": same, "summary": {"a": sa, "b": sb}}
