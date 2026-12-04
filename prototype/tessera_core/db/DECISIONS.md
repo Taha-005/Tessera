@@ -211,3 +211,16 @@ One line each: the choice, then why. Newest stage last.
 
 ## Finishing Part B (PR 2)
 - CI also runs on pull requests whose base is a `feat/**` branch, so PR 2 (base `feat/database` while PR 1 is open) gets the same `backend` and `frontend` checks; pushes still only run on `main`.
+
+## Professor names are sent to the AI as written (2026-12-04)
+- Team decision in code review: professor names are no longer replaced by codes (P01...) before AI calls.
+  `PrivateLLM` and the masking in `agent/names.py` are removed; `agent/names.py` keeps only name matching
+  (`NameMatcher`, used to split a pasted text by professor).
+- `db.llm_log.private_llm(app, names)` is replaced by `app_llm(app)`: the same recorder for the current term,
+  no wrapper. `llm_call.sent_text` is exactly what was sent, names included.
+- `llm_call_code` stays (migration 0013, add-only) with the codes of calls made before; new calls add no rows.
+  `add_codes` / `codes` stay so those rows can still be read.
+- Notes and card reading no longer stop to ask about unclear names before calling the AI; the AI sees the names
+  and asks through its own questions when a note is unclear. Column mapping on upload sends headers as written.
+- The B6 bullets above about `PrivateLLM` and codes describe the setup before this decision.
+

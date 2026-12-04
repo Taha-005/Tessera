@@ -55,7 +55,8 @@ To reproduce a failure locally, run the same commands from the table above.
 - Raw department files live only in the team's shared drive. They are never committed, because git history is permanent.
 - The code reads the data location from configuration (environment variable), never from a path inside this repository.
 - Synthetic data in `data/synthetic/` is labeled synthetic and records its seed and parameters.
-- No student-identifying data is stored or sent to an LLM. Instructor names are pseudonymized before any LLM call.
+- No student-identifying data is stored or sent to an LLM. Instructor names are sent to the LLM as written
+  (team decision, 2026-12-04; they were replaced by codes before).
 
 ## License
 

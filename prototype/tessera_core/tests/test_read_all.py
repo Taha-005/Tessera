@@ -1,4 +1,4 @@
-"""Read all: cards are read in batches by the (fake) LLM; names hidden; code validates; review."""
+"""Read all: cards are read in batches by the (fake) LLM; code validates; review. Names are sent as written."""
 
 import copy
 
@@ -63,9 +63,9 @@ def notes(c, name, text):
     return c.put(f"/api/cards/{name}", json={"notes": text})
 
 
-def test_batch_read_fills_cards_hides_names_and_waits_for_review(tmp_path):
-    fake = Fake([{"cards": [{"code": "P01", "fields": {"days": ["TR"], "max_load": 2}},
-                            {"code": "P02", "fields": {"preference": {"kind": "mornings", "weight": 3}},
+def test_batch_read_fills_cards_and_waits_for_review(tmp_path):
+    fake = Fake([{"cards": [{"code": "Nassar", "fields": {"days": ["TR"], "max_load": 2}},
+                            {"code": "Farah", "fields": {"preference": {"kind": "mornings", "weight": 3}},
                              "questions": ["How early is a morning for you?"]}]}])
     c = make(tmp_path, fake)
     notes(c, "Nassar", "Nassar only TR, at most 2 classes")
@@ -74,14 +74,14 @@ def test_batch_read_fills_cards_hides_names_and_waits_for_review(tmp_path):
     k, ch = ws["cards"]["Nassar"], ws["cards"]["Farah"]
     assert k["status"] == "done" and k["fields"]["days"] == ["TR"] and k["from"]["days"] == "notes"
     assert ch["status"] == "needs" and ch["questions"]
-    assert len(fake.sent) == 1 and "Nassar" not in fake.sent[0] and "Farah" not in fake.sent[0]  # one batch, no names
+    assert len(fake.sent) == 1 and "Nassar only TR" in fake.sent[0] and "Farah likes mornings" in fake.sent[0]
     rules = [r for r in ws["rules"] if r.get("card") == "Nassar"]
     assert rules and all(r["status"] == "pending" for r in rules)  # nothing used before approval
     assert c.post("/api/solve", json={}).json()["result"]["rules_used"] == []
 
 
 def test_hand_edits_are_never_overwritten_by_notes(tmp_path):
-    fake = Fake([{"cards": [{"code": "P01", "fields": {"days": ["TR"], "max_load": 5}}]}])
+    fake = Fake([{"cards": [{"code": "Nassar", "fields": {"days": ["TR"], "max_load": 5}}]}])
     c = make(tmp_path, fake)
     c.put("/api/cards/Nassar", json={"fields": {"max_load": 2}})
     notes(c, "Nassar", "only TR, can take 5")
@@ -90,8 +90,8 @@ def test_hand_edits_are_never_overwritten_by_notes(tmp_path):
 
 
 def test_invalid_card_gets_one_repair_round(tmp_path):
-    fake = Fake([{"cards": [{"code": "P01", "fields": {"slots": [{"days": "TR", "start": "25:00", "end": "26:00"}]}}]},
-                 {"cards": [{"code": "P01", "fields": {"slots": [{"days": "TR", "start": "10:00", "end": "20:00"}]}}]}])
+    fake = Fake([{"cards": [{"code": "Nassar", "fields": {"slots": [{"days": "TR", "start": "25:00", "end": "26:00"}]}}]},
+                 {"cards": [{"code": "Nassar", "fields": {"slots": [{"days": "TR", "start": "10:00", "end": "20:00"}]}}]}])
     c = make(tmp_path, fake)
     notes(c, "Nassar", "not before 10")
     k = c.post("/api/cards/read-all").json()["cards"]["Nassar"]
@@ -100,7 +100,7 @@ def test_invalid_card_gets_one_repair_round(tmp_path):
 
 def test_failed_batch_is_retried_card_by_card(tmp_path):
     fake = Fake([LLMError("timeout"),
-                 {"cards": [{"code": "P01", "fields": {"days": ["MWF"]}}]},
+                 {"cards": [{"code": "Nassar", "fields": {"days": ["MWF"]}}]},
                  LLMError("still down")])
     c = make(tmp_path, fake)
     notes(c, "Nassar", "MWF only")
@@ -110,17 +110,18 @@ def test_failed_batch_is_retried_card_by_card(tmp_path):
     assert "still down" in ws["cards"]["Farah"]["error"]
 
 
-def test_unclear_name_in_notes_stops_the_card_before_any_call(tmp_path):
-    fake = Fake([])
+def test_a_name_in_the_notes_no_longer_stops_the_card(tmp_path):
+    fake = Fake([{"cards": [{"code": "Nassar", "fields": {}, "other": [{"text": "swap with dr Zorro on Fridays",
+                                                                         "rule": None}]}]}])
     c = make(tmp_path, fake)
     notes(c, "Nassar", "swap with dr Zorro on Fridays")
-    k = c.post("/api/cards/read-all").json()["cards"]["Nassar"]
-    assert k["status"] == "needs" and "Zorro" in k["questions"][0] and fake.sent == []
+    c.post("/api/cards/read-all")
+    assert len(fake.sent) == 1 and "dr Zorro" in fake.sent[0]  # sent as written, no question first
 
 
 def test_approve_ready_applies_fields_and_can_teach(tmp_path):
-    fake = Fake([{"cards": [{"code": "P01", "fields": {"max_load": 3, "can_teach": ["L"]}},
-                            {"code": "P02", "fields": {"days": ["TR"]}, "other": ["wants a bigger room"]}]}])
+    fake = Fake([{"cards": [{"code": "Nassar", "fields": {"max_load": 3, "can_teach": ["L"]}},
+                            {"code": "Farah", "fields": {"days": ["TR"]}, "other": ["wants a bigger room"]}]}])
     c = make(tmp_path, fake)
     notes(c, "Nassar", "can also run the L labs, max 3")
     notes(c, "Farah", "TR please, and a bigger room")
@@ -157,10 +158,10 @@ def test_paste_splits_one_text_by_professor(tmp_path):
 
 
 def test_odd_shapes_are_repaired_or_fail_but_never_hang(tmp_path):
-    fake = Fake([{"cards": [{"code": "P01", "fields": {"blocked": [{"days": "F"}]}},
-                            {"code": "P02", "fields": {"blocked": ["fridays"]}}]},
-                 {"cards": [{"code": "P01", "fields": {"days": "MTWR"}}]},   # repair for Nassar: string -> list
-                 {"cards": [{"code": "P02", "fields": {"blocked": "nope"}}]}])  # repair for Farah: still bad
+    fake = Fake([{"cards": [{"code": "Nassar", "fields": {"blocked": [{"days": "F"}]}},
+                            {"code": "Farah", "fields": {"blocked": ["fridays"]}}]},
+                 {"cards": [{"code": "Nassar", "fields": {"days": "MTWR"}}]},   # repair for Nassar: string -> list
+                 {"cards": [{"code": "Farah", "fields": {"blocked": "nope"}}]}])  # repair for Farah: still bad
     c = make(tmp_path, fake)
     notes(c, "Nassar", "no fridays")
     notes(c, "Farah", "no fridays")
@@ -171,7 +172,7 @@ def test_odd_shapes_are_repaired_or_fail_but_never_hang(tmp_path):
 
 def test_days_field_that_allows_every_weekday_needs_review(tmp_path):
     # Found in the real end-to-end run: "cannot teach on fridays" came back as [MW, TR, MWF, MTWR].
-    fake = Fake([{"cards": [{"code": "P01", "fields": {"days": ["MW", "TR", "MWF", "MTWR"]}}]}])
+    fake = Fake([{"cards": [{"code": "Nassar", "fields": {"days": ["MW", "TR", "MWF", "MTWR"]}}]}])
     c = make(tmp_path, fake)
     notes(c, "Nassar", "cannot teach on fridays")
     ws = c.post("/api/cards/read-all").json()
@@ -185,9 +186,9 @@ def test_answer_all_sets_card_default_and_rank_note_history_no_name_loop(tmp_pat
     on every course (card default), no extra questions, old note kept, answers never name-matched."""
     from core.planning import student_caps
     q = "Does the 40 student maximum apply to all courses this professor teaches, or only specific ones?"
-    fake = Fake([{"cards": [{"code": "P01", "fields": {}, "questions": [q]}]},
-                 {"cards": [{"code": "P01", "fields": {"max_students": 40}}]},
-                 {"cards": [{"code": "P01", "fields": {"max_students": 40, "rank": "Associate Professor"}}]}])
+    fake = Fake([{"cards": [{"code": "Nassar", "fields": {}, "questions": [q]}]},
+                 {"cards": [{"code": "Nassar", "fields": {"max_students": 40}}]},
+                 {"cards": [{"code": "Nassar", "fields": {"max_students": 40, "rank": "Associate Professor"}}]}])
     c = make(tmp_path, fake)
     notes(c, "Nassar", "max 40 students per section")
     k = c.post("/api/cards/read-all").json()["cards"]["Nassar"]
@@ -214,8 +215,8 @@ def test_answer_all_sets_card_default_and_rank_note_history_no_name_loop(tmp_pat
 
 
 def test_unsupported_approved_field_is_flagged_not_deleted_and_every_sentence_is_placed(tmp_path):
-    fake = Fake([{"cards": [{"code": "P01", "fields": {"days": ["TR"]}}]},
-                 {"cards": [{"code": "P01", "fields": {}, "other": [{"text": "likes the big room", "rule": None}],
+    fake = Fake([{"cards": [{"code": "Nassar", "fields": {"days": ["TR"]}}]},
+                 {"cards": [{"code": "Nassar", "fields": {}, "other": [{"text": "likes the big room", "rule": None}],
                              "trace": [{"text": "TR only", "to": "field:days"}]}]}])
     c = make(tmp_path, fake)
     notes(c, "Nassar", "TR only")
@@ -232,7 +233,7 @@ def test_unsupported_approved_field_is_flagged_not_deleted_and_every_sentence_is
 
 
 def test_approve_or_reject_one_proposal(tmp_path):
-    fake = Fake([{"cards": [{"code": "P01", "fields": {"days": ["TR"], "rank": "Professor", "max_load": 2}}]}])
+    fake = Fake([{"cards": [{"code": "Nassar", "fields": {"days": ["TR"], "rank": "Professor", "max_load": 2}}]}])
     c = make(tmp_path, fake)
     notes(c, "Nassar", "TR only, full professor, at most 2 classes")
     c.post("/api/cards/read-all")

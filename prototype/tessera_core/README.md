@@ -84,7 +84,7 @@ MWF/TR (shared) + Lab 2h45"), number of sections and **Taught by** (`Rizzo` or `
 row turns orange if the numbers don't add up or would split a shared lecture). **Edit** opens the course's
 parts, shared groups ("1+8, 2+9") and, under Advanced, section by section. The **Import report** lists
 skipped courses, shared lectures, cross-listings and odd time patterns to check. Real times are never used
-for solving. Professor names are replaced by codes (P01…) before anything goes to the LLM.
+for solving. Professor names are sent to the LLM as written (until 2026-12-04 they were replaced by P01… codes).
 
 Scale test on the real data (local only): `.venv\Scripts\python scripts\real_term.py fall --groups data\real\no_clash_groups.csv`
 
@@ -92,7 +92,7 @@ Scale test on the real data (local only): `.venv\Scripts\python scripts\real_ter
 | --- | --- |
 | `api/` | FastAPI: workspace file, endpoints for offering, imports, notes, rules, solve, explain, fix, export |
 | `core/registrar.py` | Registrar export -> term (parts, shared lectures, cross-listing, slot grid) + import report |
-| `agent/names.py` | Hides professor names from the LLM (P01…), asks about unclear names first |
+| `agent/names.py` | Finds which professor a text is about (e.g. to split a pasted text by professor) |
 | `frontend/` | React + TypeScript + Tailwind UI (`src/components/`: Offering, Rules, Solve, Timetable) |
 
 Safety rules the app keeps: the LLM only proposes; nothing is solved until you approve it; every rule

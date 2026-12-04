@@ -108,6 +108,12 @@ Tests: `.venv\Scripts\python -m pytest -q tests` (215 pass, fake LLM; frontend `
   - **Real-LLM check** on the 2nd-year example: 6 invented documents all correct; a department planning
     workbook, 3 runs: 18/18 proposed changes correct, "100+20" asked every time.
 
+- **Professor names sent as written** (2026-12-04, team decision in code review): the P01... masking is removed
+  (`PrivateLLM`, mask/unmask, the leak check). `agent/names.py` keeps only name matching (`NameMatcher`, used to
+  split a pasted text by professor). AI clients come from `db.llm_log.app_llm(app)` (recorded as before;
+  `llm_call.sent_text` holds the real text; `llm_call_code` keeps earlier calls' codes, no new rows). Notes and
+  card reading no longer stop to ask about unclear names first; upload column mapping sends headers as written.
+
 - **Department feedback** (2026-12-03):
   - **Take rates:** off (`TAKE_RATES = False`; the column is hidden, the code and tests are kept).
   - **EECE 210:** each section has its own lecture and recitation, 36 seats each (importer `OWN_PARTS`). 230 and 330 keep their shared lectures.

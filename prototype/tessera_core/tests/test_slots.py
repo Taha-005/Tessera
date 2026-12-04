@@ -57,7 +57,7 @@ def test_workspace_load_migrates_cards_and_their_rules(tmp_path):
 
 
 def test_example_note_becomes_two_windows(tmp_path):
-    fake = Fake([{"cards": [{"code": "P01", "fields": {"days": ["TR"], "slots": TWO}}]}])
+    fake = Fake([{"cards": [{"code": "Nassar", "fields": {"days": ["TR"], "slots": TWO}}]}])
     c = make(tmp_path, fake)
     notes(c, "Nassar", "he gives tr only, 9.30 till 10.45 or 2 till 3.15")
     ws = c.post("/api/cards/read-all").json()
@@ -66,8 +66,8 @@ def test_example_note_becomes_two_windows(tmp_path):
 
 
 def test_a_reread_drops_fields_the_notes_no_longer_say(tmp_path):
-    fake = Fake([{"cards": [{"code": "P01", "fields": {"days": ["TR"], "max_load": 3}}]},
-                 {"cards": [{"code": "P01", "fields": {"days": ["TR"]}}]}])
+    fake = Fake([{"cards": [{"code": "Nassar", "fields": {"days": ["TR"], "max_load": 3}}]},
+                 {"cards": [{"code": "Nassar", "fields": {"days": ["TR"]}}]}])
     c = make(tmp_path, fake)
     notes(c, "Nassar", "TR only, at most 3")
     c.post("/api/cards/read-all")
@@ -77,8 +77,8 @@ def test_a_reread_drops_fields_the_notes_no_longer_say(tmp_path):
 
 
 def test_answering_a_card_question_rereads_with_the_answer(tmp_path):
-    fake = Fake([{"cards": [{"code": "P01", "fields": {"days": ["TR"]}, "questions": ["Does 'late' mean after 16:00?"]}]},
-                 {"cards": [{"code": "P01", "fields": {"days": ["TR"], "slots": [{"days": "TR", "start": "16:00", "end": "20:00"}]}}]}])
+    fake = Fake([{"cards": [{"code": "Nassar", "fields": {"days": ["TR"]}, "questions": ["Does 'late' mean after 16:00?"]}]},
+                 {"cards": [{"code": "Nassar", "fields": {"days": ["TR"], "slots": [{"days": "TR", "start": "16:00", "end": "20:00"}]}}]}])
     c = make(tmp_path, fake)
     notes(c, "Nassar", "TR only, late")
     k = c.post("/api/cards/read-all").json()["cards"]["Nassar"]
@@ -87,7 +87,7 @@ def test_answering_a_card_question_rereads_with_the_answer(tmp_path):
     assert k["answers"][0]["answer"] == "yes, Nassar starts at 16:00" and k["questions"] == []
     assert k["fields"]["slots"] == [{"days": "TR", "start": "16:00", "end": "20:00"}] and k["from"]["slots"] == "notes"
     sent = json.dumps(fake.sent[1])
-    assert "starts at 16:00" in sent and "Nassar" not in sent and "late" in sent  # note + answer go back, name hidden
+    assert "starts at 16:00" in sent and "late" in sent  # note + answer go back
 
 
 def test_a_slot_outside_the_days_field_is_flagged():
@@ -97,9 +97,9 @@ def test_a_slot_outside_the_days_field_is_flagged():
 
 
 def test_the_agent_only_asks_about_what_the_note_says(tmp_path):
-    fake = Fake([{"cards": [{"code": "P01", "fields": {"days": ["TR"], "slots": TWO},
-                             "questions": ["What is P01's maximum teaching load (max_load)?",
-                                           "Which courses can P01 teach?"]}]}])
+    fake = Fake([{"cards": [{"code": "Nassar", "fields": {"days": ["TR"], "slots": TWO},
+                             "questions": ["What is Nassar's maximum teaching load (max_load)?",
+                                           "Which courses can Nassar teach?"]}]}])
     c = make(tmp_path, fake)
     notes(c, "Nassar", "he gives tr only, 9.30 till 10.45 or 2 till 3.15")
     k = c.post("/api/cards/read-all").json()["cards"]["Nassar"]
@@ -108,7 +108,7 @@ def test_the_agent_only_asks_about_what_the_note_says(tmp_path):
 
 
 def test_a_question_about_something_the_note_says_is_kept(tmp_path):
-    fake = Fake([{"cards": [{"code": "P01", "fields": {"days": ["TR"]}, "questions": ["How many classes is a lighter load?"]}]}])
+    fake = Fake([{"cards": [{"code": "Nassar", "fields": {"days": ["TR"]}, "questions": ["How many classes is a lighter load?"]}]}])
     c = make(tmp_path, fake)
     notes(c, "Nassar", "TR only, wants a lighter load")
     k = c.post("/api/cards/read-all").json()["cards"]["Nassar"]

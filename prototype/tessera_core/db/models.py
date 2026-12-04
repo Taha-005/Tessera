@@ -527,7 +527,8 @@ class ChangeLog(Base):
 
 
 class LlmCall(Base):
-    """One LLM call (failures included). sent_text is the masked text (P01... instead of names). Add-only."""
+    """One LLM call (failures included). sent_text is exactly what was sent (before 2026-12-04: names were
+    replaced by P01... codes). Add-only."""
 
     __tablename__ = "llm_call"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -554,7 +555,8 @@ class LlmCall(Base):
 
 
 class LlmCallCode(Base):
-    """B6: which professor code (P01...) an LLM call's masked text held, and the person it stood for. Kept
+    """B6 (until 2026-12-04, when names stopped being replaced by codes; no new rows since): which professor
+    code (P01...) an LLM call's masked text held, and the person it stood for. Kept
     here only: the provider only ever saw the code. Add-only, like llm_call."""
 
     __tablename__ = "llm_call_code"

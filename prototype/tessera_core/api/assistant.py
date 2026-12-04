@@ -1,14 +1,14 @@
 """The unified assistant: one chat for the whole term, on every tab.
 
 Rules kept here:
-- the LLM only reads and proposes (agent/assistant.py); names are hidden from it (PrivateLLM);
+- the LLM only reads and proposes (agent/assistant.py);
 - an edit reaches the workspace only through Apply: every ticked change is checked first on a copy,
   then all are applied together, or none (the error says which one and why);
 - a change that needs another one (e.g. assigning sections that don't exist yet) can't be applied without it;
 - solve from the chat writes a DRAFT (ws["draft_result"]); using it is a person's action on the Timetable tab;
 - everything applied is logged (assistant log + history); the chat is saved in the workspace, per term;
-- attached documents are read by code (core/doc_reader.py) and sent as untrusted data, names hidden like the
-  rest; what they lead to is still only a proposal.
+- attached documents are read by code (core/doc_reader.py) and sent as untrusted data; what they lead to is
+  still only a proposal.
 """
 
 from __future__ import annotations
@@ -183,9 +183,11 @@ def _respond(req: Request, s, user_id: str):
         ids = [a["id"] for a in user.get("attachments") or []]
         documents = _documents(chat_, before, ids)
     text, history = user.get("text") or "", _history(before)
+    strangers = A.unknown_people(text, ws["instructors"])  # "Dr Khoury" when there is no Khoury: tell the LLM
     llm = _llm(req, term_raw(ws))
     try:
-        out = A.turn(llm, T.catalog(), T.overview(ws), history, text or DOC_REQUEST, user.get("focus"),
+        out = A.turn(llm, T.catalog(), T.overview(ws), history,
+                     (text or DOC_REQUEST) + (A.unknown_note(strangers) if strangers else ""), user.get("focus"),
                      lambda name, args: T.call(ws, name, args), documents,
                      lambda items: [(i, r["error"]) for i, r in enumerate(T.run_changes(ws, items, stop=False)[1])
                                     if not r["ok"]])
@@ -197,7 +199,9 @@ def _respond(req: Request, s, user_id: str):
             s.save()
         raise _llm_failed(e) from None
     reply = {"id": uuid.uuid4().hex[:8], "role": "assistant", "text": out["reply"], "at": now(),
-             "reads": out["reads"], "problems": out["problems"], **({"repaired": True} if out.get("repaired") else {})}
+             "reads": out["reads"], "problems": out["problems"] + ([f"not on the professor list: {', '.join(strangers)}"]
+                                                                    if strangers else []),
+             **({"repaired": True} if out.get("repaired") else {})}
     with s.lock:
         add_usage(s.ws, llm)
         items = out["propose"]

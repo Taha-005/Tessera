@@ -172,7 +172,6 @@ export function AssistantPanel({ ws }: { ws: Workspace }) {
             title="PDF, Word, PowerPoint, Excel, CSV, text, e-mail (.eml) or HTML, up to 10 MB. You can also drop files here.">
             Attach file
           </button>
-          <span className="text-[10px] leading-3 text-muted">Names are hidden from the language model.</span>
           <button className="btn-primary ml-auto shrink-0" disabled={(!text.trim() && !files.length) || !!reading || send.isPending} onClick={ask}>Send</button>
         </div>
       </div>

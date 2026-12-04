@@ -223,8 +223,8 @@ from concurrent.futures import ThreadPoolExecutor  # noqa: E402
 
 from agent.cards_read import clean_fields, prompt, repair_prompt, unasked  # noqa: E402
 from agent.llm import LLMError  # noqa: E402
-from agent.names import Pseudonyms  # noqa: E402
-from db.llm_log import private_llm  # noqa: E402  (always behind PrivateLLM, recorded)
+from agent.names import NameMatcher  # noqa: E402
+from db.llm_log import app_llm  # noqa: E402  (each call recorded)
 from api.workspace import add_usage, term_raw  # noqa: E402
 from core.term import components  # noqa: E402
 
@@ -348,9 +348,7 @@ def _read_batch(app, names: list[str]) -> None:
     s = app.state.store
     with s.lock:
         ws = s.ws
-        term = term_raw(ws)
         courses = [c["id"] for c in ws["courses"]]
-        hide = Pseudonyms.from_term(term)
         todo = []
         for n in names:
             c = card(ws, n)
@@ -358,19 +356,14 @@ def _read_batch(app, names: list[str]) -> None:
             answers = [f"Q: {a['question']} A: " + ("(dismissed by the department: do not ask it again)"
                                                      if a.get("dismissed") else a["answer"]) for a in c.get("answers") or []]
             notes = "\n".join(texts(c))
-            # Only the notes go through name matching. Answers are about THIS card's professor (never matched;
-            # PrivateLLM still hides every known name before the call).
-            unclear = hide.scan(notes)
-            if unclear:  # a name we can't hide safely: ask first, send nothing
-                c.update(status="needs", questions=[u["question"] for u in unclear], other=[])
-            else:
-                todo.append({"code": hide.code.get(n, n), "notes": notes, "name": n, "answers": answers})
+            # "code" identifies the card in the LLM's answer: the professor's name as listed
+            todo.append({"code": n, "notes": notes, "name": n, "answers": answers})
         s.save()
     if not todo:
         return
 
     def call(items, repair_errors=None):
-        llm = private_llm(app, hide)
+        llm = app_llm(app)
         try:
             msgs = (repair_prompt(_sent(items[0]), repair_errors, courses)
                     if repair_errors else prompt([_sent(i) for i in items], courses))
@@ -400,7 +393,7 @@ def _read_batch(app, names: list[str]) -> None:
 
     try:
         out = call(todo)
-        by_name = {x.get("code"): x for x in out.get("cards") or []}  # codes come back as names (unmasked)
+        by_name = {x.get("code"): x for x in out.get("cards") or []}
         missing = [i["code"] for i in todo if i["name"] not in by_name]
         if missing:
             raise KeyError(f"no answer for {', '.join(missing)}")
@@ -610,7 +603,7 @@ class PasteIn(BaseModel):
     text: str
 
 
-def split_text(text: str, hide: Pseudonyms) -> tuple[dict[str, list[str]], list[str], list[dict]]:
+def split_text(text: str, hide: NameMatcher) -> tuple[dict[str, list[str]], list[str], list[dict]]:
     """Split by code (no LLM): -> ({professor: sentences}, general sentences, unclear names).
     A sentence naming no one right after one naming exactly one person ("He also ...") goes to that person;
     a blank line ends that carry-over. A sentence naming several people goes to each of them."""
@@ -645,7 +638,7 @@ def paste(body: PasteIn, req: Request):
     s = req.app.state.store
     with s.lock:
         ws = s.ws
-        hide = Pseudonyms.from_term(term_raw(ws))
+        hide = NameMatcher.from_term(term_raw(ws))
         per, general, unclear = split_text(body.text, hide)
         for name, sents in per.items():
             c = card(ws, name)

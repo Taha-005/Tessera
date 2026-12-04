@@ -11,7 +11,6 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 
 from agent import llm as llm_mod
-from agent.names import PrivateLLM, Pseudonyms
 from db import documents, imports, llm_log
 from db import reference as ref
 from db.engine import transaction
@@ -105,18 +104,16 @@ def fake_llm(monkeypatch, answers, recorder):
     return llm_mod.OpenRouterLLM(model="test/model", on_call=recorder)
 
 
-def test_sent_text_holds_only_the_code(db, monkeypatch):
+def test_sent_text_is_exactly_what_was_sent(db, monkeypatch):
     add_term()
-    inner = fake_llm(monkeypatch, [{"rules": ["P01 mornings"]}], llm_log.recorder("202710"))
-    names = Pseudonyms(["Testperson"], {"Testperson": {"last": "Testperson", "first": "Alice"}})
-    out = PrivateLLM(inner, names).chat_json([{"role": "user", "content": "Alice Testperson prefers mornings."}],
-                                             step="notes")
+    llm = fake_llm(monkeypatch, [{"rules": ["Testperson mornings"]}], llm_log.recorder("202710"))
+    out = llm.chat_json([{"role": "user", "content": "Alice Testperson prefers mornings."}], step="notes")
     assert out == {"rules": ["Testperson mornings"]}
     with transaction() as s:
         c = s.scalar(select(LlmCall))
         assert (c.ok, c.step, c.model, c.term_id, c.prompt_tokens, c.cost_usd, c.retries) == \
             (True, "notes", "test/model", "202710", 120, 0.002, 0)
-        assert "P01" in c.sent_text and "Testperson" not in c.sent_text and "Alice" not in c.sent_text
+        assert "Alice Testperson prefers mornings." in c.sent_text
 
 
 def test_failed_llm_call_is_recorded(db, monkeypatch):
