@@ -21,7 +21,7 @@ DEFAULTS = [
     ("day_balance", {"type": "day_balance", "hard": False, "weight": 1, "params": {"max_share": 60}}),
     # Lectures run in small parallel blocks (different professors); labs and recitations are not grouped.
     ("lecture_max3", {"type": "count", "hard": True, "params": {"part": "lecture", "per": "slot", "max": 3}}),
-    ("lecture_blocks", {"type": "few_blocks", "hard": False, "weight": 1, "params": {"part": "lecture"}}),
+    ("lecture_blocks", {"type": "few_blocks", "hard": False, "weight": 3, "params": {"part": "lecture"}}),
 ]
 
 
@@ -121,7 +121,8 @@ def summary(ws: dict, res: dict) -> dict:
     if plan.get("core_plan"):
         fixed = [r for r in rows if r.get("fixed")]
         acc = cohort_report(rows, plan, offered)  # fixed-slot lab clashes count too (minimised, accepted)
-        out["overlaps"] = {c["cohort"]: c["overlaps"] for c in acc}
+        out["overlaps"] = {c["cohort"]: c["overlaps"] for c in acc}  # conflicting pairs (detail)
+        out["stranded"] = {c["cohort"]: c["students_without_week"] for c in acc}  # headline
         out["cohorts_ok"] = sum(c["ok"] for c in acc)
         out["cohorts"] = len(acc)
         out["fixed_lab_meetings"] = len(fixed)

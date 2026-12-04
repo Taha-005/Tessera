@@ -385,10 +385,16 @@ def cohort_report(timetable: list[dict], plan: dict, offered: set[str]) -> list[
                 covered |= set(pick)
         every = [s for ss in secs.values() for s in ss]
         n = cohort_students(plan, cohort)
+        def counts(x: str, y: str, a: str, b: str) -> bool:
+            """A lecture vs its own lab only counts when no section of the lab fits that lecture section."""
+            if not (x == y + "L" or y == x + "L"):
+                return True
+            lec, lab = (a, y) if y == x + "L" else (b, x)
+            return all(_clash(by_sec[lec], by_sec[o]) for o in secs[lab])
         pairs = [(a, b, n / (len(secs[x]) * len(secs[y]))) for i, x in enumerate(codes) for y in codes[i + 1:]
-                 for a in secs[x] for b in secs[y] if _clash(by_sec[a], by_sec[b])]
+                 for a in secs[x] for b in secs[y] if _clash(by_sec[a], by_sec[b]) and counts(x, y, a, b)]
         out.append({"cohort": cohort, "courses": codes, "sections": {c: len(v) for c, v in secs.items()},
-                    "combinations": combos, "ok": combos > 0,
+                    "combinations": combos, "ok": combos > 0, "students_without_week": 0 if combos else n,
                     "sections_without_combination": [s for s in every if s not in covered],
                     "overlaps": len(pairs), "overlap_cost": round(sum(w for _, _, w in pairs), 1),
                     "overlap_pairs": sorted(([a, b, round(w, 2)] for a, b, w in pairs), key=lambda p: -p[2])})

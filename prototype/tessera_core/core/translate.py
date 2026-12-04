@@ -15,7 +15,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import replace
 import re
-from itertools import combinations
+from itertools import combinations, permutations
 
 from core.term import Meeting, TimeOption, to_min
 
@@ -476,19 +476,41 @@ def overlap_cohorts(term, con: dict) -> dict[frozenset, int]:
     return acc
 
 
+def own_lab(x: str, y: str) -> bool:
+    """A lecture course and its own lab (EECE 321 / EECE 321L)."""
+    return x == y + "L" or y == x + "L"
+
+
 def apply_cohort_overlap(ctx, con: dict) -> None:
-    """Soft, own objective level: each overlapping pair costs its weight. `apart` pairs never overlap
-    (used to ask "could this overlap be avoided?")."""
+    """Soft, two levels. Top ("forced"): a section of X whose cohort has NO section of Y that fits it costs the
+    students expected in it (the clash cannot be avoided by picking another section). Below ("overlap"): each
+    overlapping pair costs its weight, except a lecture vs its own lab (321 / 321L), which only counts as forced.
+    `apart` pairs never overlap (used to ask "could this overlap be avoided?")."""
     for (a, b) in con["params"].get("apart", []):
         ctx.model.AddBoolOr([ctx.clash(ctx.term.section(a), ctx.term.section(b)).Not(), ctx.switch[con["id"]].Not()])
     times = overlap_cohorts(ctx.term, con)
     for k, w in overlap_weights(ctx.term, con).items():
-        if k in ctx.exempt:
-            continue
         a, b = sorted(k)
-        v = ctx.clash(ctx.term.section(a), ctx.term.section(b))
+        sa, sb = ctx.term.section(a), ctx.term.section(b)
+        if k in ctx.exempt or own_lab(sa.course, sb.course):
+            continue
+        v = ctx.clash(sa, sb)
         ctx.overlaps.append((w, v, con["id"]))
         ctx.overlap_count.append((times.get(k, 1), v))  # counted once per cohort, as the summary counts
+    for co in con["params"]["cohorts"]:
+        courses = list(dict.fromkeys(ctx.term.canon(c) for c in co["course_ids"]))
+        for x, y in permutations(courses, 2):
+            sx, sy = ctx.term.sections_of(x), ctx.term.sections_of(y)
+            if not sx or not sy:
+                continue
+            w = max(1, round(co["students"] / len(sx) * OVERLAP_SCALE))
+            for a in sx:
+                if any(frozenset((a.id, b.id)) in ctx.exempt for b in sy):
+                    continue  # an allowed clash: never forced
+                cl = [ctx.clash(a, b) for b in sy]
+                f = ctx.model.NewBoolVar(f"{con['id']} {a.id} has no {y}")
+                ctx.model.Add(sum(cl) - (len(cl) - 1) <= f)
+                ctx.forced.append((w, f, con["id"]))
 
 
 def apply_fulltime_first(ctx, con: dict) -> None:

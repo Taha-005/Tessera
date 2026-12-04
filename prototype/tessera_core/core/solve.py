@@ -10,6 +10,7 @@ Statuses
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from itertools import combinations
 
 from ortools.sat.python import cp_model
@@ -44,7 +45,8 @@ class _Ctx:
                 self.model.AddExactlyOne(self.a[m.id].values())
         self.penalties: list[tuple[int, cp_model.IntVar, str]] = []
         self.overlaps: list[tuple[int, cp_model.IntVar, str]] = []  # cohort overlap level
-        self.blocks: list[tuple[int, cp_model.IntVar, str]] = []  # few_blocks: (weight, slot used, rule id)
+        self.blocks: list[tuple[int, cp_model.IntVar, str]] = []
+        self.forced: list[tuple[int, cp_model.IntVar, str]] = []  # a section with no fitting section of a course  # few_blocks: (weight, slot used, rule id)
         self.overlap_count: list[tuple[int, cp_model.IntVar]] = []  # (cohorts taking both, clash) per pair
         self.fulltime: list[tuple[str, int, cp_model.IntVar]] = []   # (full-timer, target, classes below it)
         self.day_balance: list[tuple[int, cp_model.IntVar]] = []     # (lectures, MWF/TR excess)
@@ -166,13 +168,18 @@ ORDER = {
     "students": _LOWER + ["fulltime", "blocks", "overlap"],
     # A, pass 2: the overlap total is fixed at pass 1's; preferences only use the freedom left (lowest level).
     "students_pass2": ["preference"] + _LOWER + ["fulltime", "blocks", "overlap"],
+    # Pass 0 (any mode): forced conflicts only; later passes keep the total it found (a cap, not a weight:
+    # as a weighted level above everything it overflows 64-bit integers on a real term).
+    "forced_only": ["forced"],
 }
+FORCED_SHARE = 0.25  # share of the time limit for pass 0
 ORDER["weights"] = ORDER["students_profs"]
 MODES = ("students", "students_profs", "weights")
 
 
 def _build(term: Term, constraints: list[dict], optimize: bool, mode: str = "students_profs",
-           overlap_cap: int | None = None, hint: dict | None = None, count_cap: int | None = None) -> _Ctx:
+           overlap_cap: int | None = None, hint: dict | None = None, count_cap: int | None = None,
+           forced_cap: int | None = None) -> _Ctx:
     constraints = canonical(constraints, term)  # cross-listed codes -> their course
     ctx = _Ctx(term, constraints)
     m = ctx.model
@@ -293,7 +300,8 @@ def _build(term: Term, constraints: list[dict], optimize: bool, mode: str = "stu
                   "preference": (sum(w * v for w, v in pref), sum(w for w, _ in pref)),
                   "fulltime": (sum(v for _, _, v in ctx.fulltime), sum(t for _, t, _ in ctx.fulltime)),
                   "blocks": (sum(w * v for w, v, _ in ctx.blocks), sum(w for w, _, _ in ctx.blocks)),
-                  "overlap": (sum(w * v for w, v, _ in ctx.overlaps), sum(w for w, _, _ in ctx.overlaps))}
+                  "overlap": (sum(w * v for w, v, _ in ctx.overlaps), sum(w for w, _, _ in ctx.overlaps)),
+                  "forced": (sum(w * v for w, v, _ in ctx.forced), sum(w for w, _, _ in ctx.forced))}
         # Strict order in ONE objective: each level's unit weight is one more than the largest possible total
         # of everything below it (bounds from the data). Empty levels are skipped so the weights stay small.
         # The lower goals share ONE level with weights doubling in their order (strictly ordered weights for all
@@ -318,6 +326,8 @@ def _build(term: Term, constraints: list[dict], optimize: bool, mode: str = "stu
         ctx.level_exprs = {k: e for k, (e, b) in levels.items() if b and k != "lower"}
         if overlap_cap is not None and "overlap" in ctx.level_exprs:
             m.Add(ctx.level_exprs["overlap"] <= overlap_cap)
+        if forced_cap is not None and "forced" in ctx.level_exprs:
+            m.Add(ctx.level_exprs["forced"] <= forced_cap)
         if count_cap is not None and ctx.overlap_count:  # hard: never more overlaps (as counted per cohort)
             m.Add(sum(n * v for n, v in ctx.overlap_count) <= count_cap)
         ctx.cap_excess, ctx.day_gaps, ctx.mixed = over, days, mixed
@@ -353,13 +363,17 @@ def _feasible(term: Term, constraints: list[dict], time_limit: float, seed: int)
 
 
 def minimal_conflict(term: Term, constraints: list[dict], time_limit: float = 20, seed: int = 1,
-                     fixed: list[dict] = ()) -> list[dict]:
+                     fixed: list[dict] = (), deadline: float | None = None) -> list[dict]:
     """Smallest set of `constraints` that is still impossible together (drop one at a time).
-    `fixed` constraints are always kept and never blamed."""
+    `fixed` constraints are always kept and never blamed. Past `deadline` (perf_counter) it stops: the set
+    is still impossible together, just maybe not the smallest."""
     keep = list(constraints)
     for con in list(constraints):
+        left = time_limit if deadline is None else min(time_limit, deadline - time.perf_counter())
+        if left <= 0:
+            break
         trial = [k for k in keep if k is not con]
-        if _feasible(term, list(fixed) + trial, time_limit, seed) is False:
+        if _feasible(term, list(fixed) + trial, left, seed) is False:
             keep = trial
     return keep
 
@@ -396,8 +410,18 @@ def solve(term_source, constraints: list[dict], time_limit: float = 60, seed: in
     active = [c for c in constraints if c["type"] != "unsupported"]
 
     passes = []
+    hint0, fcap0 = (start or {}).get("hint"), None
+    if any(c["type"] == "cohort_overlap" for c in active):
+        ctx0 = _build(term, active, optimize=True, mode="forced_only", hint=hint0)
+        solver0, st0 = _run(ctx0, time_limit * FORCED_SHARE, seed)
+        ok0 = st0 in (cp_model.OPTIMAL, cp_model.FEASIBLE) and "forced" in ctx0.level_exprs
+        if ok0:
+            fcap0, hint0 = int(solver0.Value(ctx0.level_exprs["forced"])), _picked(ctx0, solver0)
+        passes.append({"pass": 0, "goal": "fewest forced conflicts (a cohort section with no fitting section)",
+                       "seconds": round(solver0.WallTime(), 2), "status": solver0.StatusName(st0), "forced": fcap0})
+        time_limit = max(1.0, time_limit - solver0.WallTime())
     if mode == "students":
-        ctx = _build(term, active, optimize=True, mode="students", hint=(start or {}).get("hint"),
+        ctx = _build(term, active, optimize=True, mode="students", hint=hint0, forced_cap=fcap0,
                      overlap_cap=(start or {}).get("overlap"), count_cap=(start or {}).get("overlap_count"))
         solver, st = _run(ctx, time_limit * pass1_share, seed)
         passes.append({"pass": 1, "goal": "fewest conflicts, preferences left out", "seconds": round(solver.WallTime(), 2),
@@ -406,8 +430,9 @@ def solve(term_source, constraints: list[dict], time_limit: float = 60, seed: in
                        if st in (cp_model.OPTIMAL, cp_model.FEASIBLE) and "overlap" in ctx.level_exprs else None})
         if st in (cp_model.OPTIMAL, cp_model.FEASIBLE):
             cap = int(solver.Value(ctx.level_exprs["overlap"])) if "overlap" in ctx.level_exprs else None
+            fcap = int(solver.Value(ctx.level_exprs["forced"])) if "forced" in ctx.level_exprs else None
             ctx2 = _build(term, active, optimize=True, mode="students_pass2", overlap_cap=cap, hint=_picked(ctx, solver),
-                          count_cap=_count(ctx, solver))
+                          count_cap=_count(ctx, solver), forced_cap=fcap)
             solver2, st2 = _run(ctx2, time_limit * (1 - pass1_share), seed)
             passes.append({"pass": 2, "goal": "preferences, conflict total kept at pass 1's", "overlap_cap": cap,
                            "seconds": round(solver2.WallTime(), 2), "status": solver2.StatusName(st2)})
@@ -417,8 +442,11 @@ def solve(term_source, constraints: list[dict], time_limit: float = 60, seed: in
             else:
                 st = cp_model.FEASIBLE  # pass 2 found nothing in time: keep pass 1's timetable
     else:
-        ctx = _build(term, active, optimize=True, mode=mode)
+        ctx = _build(term, active, optimize=True, mode=mode, hint=hint0, forced_cap=fcap0)
         solver, st = _run(ctx, time_limit, seed)
+        if passes:
+            passes.append({"pass": 1, "goal": "the goals in order, forced conflicts kept at pass 0's",
+                           "seconds": round(solver.WallTime(), 2), "status": solver.StatusName(st)})
     seconds = round(sum(p["seconds"] for p in passes) if passes else solver.WallTime(), 2)
     out: dict = {
         "term": term.name, "solve_mode": mode,
@@ -501,9 +529,13 @@ def _as_hard(c: dict) -> dict:
     return h
 
 
+CLASH_SEARCH_SECONDS = 60  # "finding which preferences clash" has its own budget, then it reports what it found
+
+
 def solve_preferences_first(term_source, constraints: list[dict], relaxed: list[str] = (),
                             time_limit: float = 60, seed: int = 1, max_clashes: int = 5,
-                            mode: str = "students_profs", professors_only: bool = False) -> dict:
+                            mode: str = "students_profs", professors_only: bool = False,
+                            clash_budget: float = CLASH_SEARCH_SECONDS, on_step: Callable[[str, str, float], None] | None = None) -> dict:
     """Try to meet EVERY preference. Only if that is impossible, say which preferences clash.
 
     1. Every soft constraint (preference) is treated as a hard rule, except the ids in
@@ -540,15 +572,24 @@ def solve_preferences_first(term_source, constraints: list[dict], relaxed: list[
     if not any(c["id"] in pref_ids for c in res["conflict"]):
         return res  # the real hard rules clash; preferences are not the problem
 
-    # Collect independent groups of clashing preferences.
+    # Collect independent groups of clashing preferences: its own budget (clash_budget seconds), then partial.
+    if on_step:
+        on_step("clashes", "start", clash_budget)
+    deadline = time.perf_counter() + clash_budget
+
+    def left() -> float:
+        return min(time_limit, deadline - time.perf_counter())
     still_relaxed_soft = [c for c in constraints if c.get("id") in relaxed]
     fixed = hard + still_relaxed_soft
     remaining = [_as_hard(c) for c in prefs]
-    clashes = []
+    clashes, partial = [], False
     while remaining and len(clashes) < max_clashes:
-        if _feasible(term, fixed + remaining, time_limit, seed) is not False:
+        if left() <= 0:
+            partial = True
             break
-        group = minimal_conflict(term, remaining, time_limit, seed, fixed=fixed)
+        if _feasible(term, fixed + remaining, left(), seed) is not False:
+            break
+        group = minimal_conflict(term, remaining, time_limit, seed, fixed=fixed, deadline=deadline)
         if not group:
             break
         # Relaxing any one member removes THIS clash (the group is minimal). Also say whether
@@ -557,8 +598,9 @@ def solve_preferences_first(term_source, constraints: list[dict], relaxed: list[
         fixes = []
         for p in group:
             rest = [q for q in all_prefs if q["id"] != p["id"]]
-            fixes.append({"relax": p["id"],
-                          "then_everything_else_fits": _feasible(term, fixed + rest, time_limit, seed) is True})
+            fits = _feasible(term, fixed + rest, left(), seed) is True if left() > 0 else None
+            partial = partial or fits is None
+            fixes.append({"relax": p["id"], "then_everything_else_fits": fits})
         original = {c["id"]: c for c in prefs}
         clashes.append({"preferences": [{"id": p["id"], "type": p["type"], "params": p["params"],
                                          "source": p.get("source"), "weight": original[p["id"]].get("weight")}
@@ -566,7 +608,11 @@ def solve_preferences_first(term_source, constraints: list[dict], relaxed: list[
                         "fixes": fixes})
         ids = {p["id"] for p in group}
         remaining = [r for r in remaining if r["id"] not in ids]
+    partial = partial or (bool(remaining) and len(clashes) < max_clashes and left() <= 0)
+    if on_step:
+        on_step("clashes", "end", clash_budget)
     return {"status": "PREFERENCES_CLASH", "mode": "preferences_first", "term": term.name,
-            "relaxed": list(relaxed), "clashes": clashes,
+            "relaxed": list(relaxed), "clashes": clashes, "clash_search_partial": partial,
+            "clash_search_seconds": clash_budget,
             "next_step": "pick a preference to relax in each clash and run again with --relax ID "
                          "(or run with --mode weights for an automatic compromise)"}

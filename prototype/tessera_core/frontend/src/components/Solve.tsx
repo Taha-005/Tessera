@@ -35,6 +35,11 @@ export function SolvePanel({ ws, timetable }: { ws: Workspace; timetable: React.
   const solving = progressText(compare.isPending ? progress.data : undefined, ws.settings.time_limit)
   const run = (mode: 'preferences_first' | 'weights') => solve.mutate(() => api.POST('/api/solve', { body: { mode } }))
   const unrelax = (id: string) => solve.mutate(() => api.PUT('/api/relaxed', { body: { relaxed: ws.relaxed.filter((x) => x !== id) } }))
+  // Relax one clashing preference and solve A and B again (works whatever the last run ended with).
+  const relax = (id: string) => compare.mutate(async () => {
+    const put = await api.PUT('/api/relaxed', { body: { relaxed: [...ws.relaxed, id] } })
+    return put.data ? api.POST('/api/solve/compare' as never) : put
+  })
 
   return (
     <section className="panel flex flex-col">
@@ -68,7 +73,7 @@ export function SolvePanel({ ws, timetable }: { ws: Workspace; timetable: React.
           : FAILED.includes(res.status) ? <Conflict ws={ws} explaining={explain.isPending} explainError={explain.error?.message}
               onFix={(options) => fix.mutate(() => api.POST('/api/fix', { body: { options } }))}
               onCompromise={() => run('weights')} onRetry={() => explain.mutate(() => api.POST('/api/explain'))} />
-          : <>{<ShowSwitch ws={ws} />}{timetable}</>}
+          : <>{<ShowSwitch ws={ws} />}<Fallback ws={ws} res={res} onRelax={relax} />{timetable}</>}
       </div>
     </section>
   )
@@ -77,6 +82,24 @@ export function SolvePanel({ ws, timetable }: { ws: Workspace; timetable: React.
 function Banner({ children }: { children: React.ReactNode }) {
   return <div className="m-3 rounded-[2px] border border-brand/30 bg-[#fff4f4] px-3 py-2 text-brand">{children}</div>
 }
+type Clash = { preferences: { id: string }[] }
+
+/** B found no timetable with every professor preference held: it shows the "strong wishes" timetable instead,
+ *  and the preferences that cannot all hold, each with Relax (then A and B are solved again). */
+function Fallback({ ws, res, onRelax }: { ws: Workspace; res: NonNullable<Workspace['result']>; onRelax: (id: string) => void }) {
+  const r = res as unknown as { b_fallback?: boolean; clashes?: Clash[]; clash_search_partial?: boolean }
+  if (!r.b_fallback) return null
+  const text = (id: string) => ws.rules.find((x) => x.id === id)?.text ?? id
+  return (
+    <Banner>
+      B could not hold every professor preference, so it shows the timetable with the preferences as strong wishes.
+      {(r.clashes ?? []).length > 0 && <> These cannot all hold together{r.clash_search_partial ? ' (search stopped at its time budget: maybe more)' : ''}:
+        <ul className="m-0 pl-4">{r.clashes!.map((c, i) => <li key={i}>{c.preferences.map((p) => (
+          <span key={p.id} className="mr-2">{p.id}: {text(p.id)} <button className="btn-link" onClick={() => onRelax(p.id)}>Relax</button></span>))}</li>)}</ul></>}
+    </Banner>
+  )
+}
+
 function Waiting({ children }: { children: React.ReactNode }) {
   return <div className="px-6 py-10 text-center text-[12px] text-muted">{children}</div>
 }
@@ -164,14 +187,14 @@ function Conflict(p: {
   )
 }
 
-type Summary = Record<string, unknown> & { overlaps?: Record<string, number>; taught_meetings?: Record<string, number>; mwf_tr?: Record<string, number>; lectures_after_17?: string[]; dept_broken?: string[]; warnings?: string[]; note?: string | null; preferences_unmet?: string[] }
+type Summary = Record<string, unknown> & { overlaps?: Record<string, number>; stranded?: Record<string, number>; taught_meetings?: Record<string, number>; mwf_tr?: Record<string, number>; lectures_after_17?: string[]; dept_broken?: string[]; warnings?: string[]; note?: string | null; preferences_unmet?: string[] }
 type Compare = { at: string; shown?: 'a' | 'b' | null; used?: 'a' | 'b' | null; same?: boolean; a?: { a_is_b?: boolean }
   summary: { a: Summary; b: Summary } }
 const compareOf = (ws: Workspace) => (ws as unknown as { compare?: Compare | null }).compare
 const total = (o?: Record<string, number>) => Object.values(o ?? {}).reduce((x, y) => x + y, 0)
 
 type Run = { elapsed: number; limit: number; done?: number | null }
-type Progress = { side_by_side?: boolean; elapsed?: number; total?: number; runs?: Record<'a' | 'b', Run> }
+type Progress = { side_by_side?: boolean; elapsed?: number; total?: number; runs?: Partial<Record<'a' | 'b' | 'clashes', Run>> }
 
 /** "Solving A and B side by side… 82 s of 120 s · A done (118 s) · B running 82 s / 120 s". Side by side the total
  *  is the longer limit; one after the other it is the sum. */
@@ -179,10 +202,14 @@ function progressText(p: Progress | undefined, limit: number) {
   if (!p?.runs) return `Solving A and B… 0 s of ${limit} s`
   const one = (k: 'a' | 'b') => {
     const r = p.runs![k]
-    return r.done != null ? `${k.toUpperCase()} done (${Math.round(r.done)} s)` : r.elapsed > 0 ? `${k.toUpperCase()} running ${Math.round(r.elapsed)} s / ${r.limit} s` : `${k.toUpperCase()} waiting`
+    if (!r) return ''
+    return ` · ${r.done != null ? `${k.toUpperCase()} done (${Math.round(r.done)} s)` : r.elapsed > 0 ? `${k.toUpperCase()} running ${Math.round(r.elapsed)} s / ${r.limit} s` : `${k.toUpperCase()} waiting`}`
   }
-  const over = (p.elapsed ?? 0) > (p.total ?? 0) ? ' (finding which preferences clash)' : ''
-  return `Solving ${p.side_by_side ? 'A and B side by side' : 'A, then B'}… ${Math.round(p.elapsed ?? 0)} s of ${p.total} s${over} · ${one('a')} · ${one('b')}`
+  // The clash search is its own step with its own budget: the solve clock never runs past the time limit.
+  const c = p.runs.clashes
+  const clash = !c ? '' : c.done != null ? ` · clash search done (${Math.round(c.done)} s)` : ` · finding which preferences clash ${Math.round(c.elapsed)} s / ${c.limit} s`
+  const solveSecs = Math.min(Math.round(p.elapsed ?? 0), p.total ?? 0)
+  return `Solving ${p.side_by_side ? 'A and B side by side' : 'A, then B'}… ${solveSecs} s of ${p.total} s${one('a')}${one('b')}${clash}`
 }
 
 /** The result on screen: the A or B draft picked with the switch, else the timetable in use. */
@@ -219,14 +246,17 @@ function line(cmp: Compare) {
   const pct = (x: Summary) => (x.preferences_met_pct == null ? 'no professor preferences' : `${x.preferences_met_pct}% preferences`)
   const pa = 'preferences not used'
   const oa = total(a.overlaps)
-  if (cmp.same) return `A = B (no professor preferences approved): ${oa} conflicts`
-  const bb = (cmp as unknown as { b?: { status?: string; clashes?: unknown[] } }).b
+  // Headline: students who can't build a clash-free week; conflicting section pairs are the detail.
+  const hl = (x: Summary) => `${total(x.stranded)} students without a clash-free week (${total(x.overlaps)} conflicting pairs)`
+  if (cmp.same) return `A = B (no professor preferences approved): ${hl(a)}`
+  const bb = (cmp as unknown as { b?: { status?: string; clashes?: unknown[]; b_fallback?: boolean } }).b
   if (bb?.status === 'PREFERENCES_CLASH') {
     const n = bb.clashes?.length ?? 0
     return `A: ${oa} conflicts, ${pa} · B: the professor preferences cannot all hold (${n} ${n === 1 ? 'clash' : 'clashes'}): switch to B to see which`
   }
   const ob = total(b.overlaps)
-  const head = `A: ${oa} conflicts, ${pa}${cmp.a?.a_is_b ? ' (A uses B\'s timetable: B\'s search found fewer conflicts)' : ''} · B: ${ob} conflicts, ${pct(b)}`
+  const bLabel = bb?.b_fallback ? `B (preferences as strong wishes): ${(b.preferences_unmet ?? []).length} not met` : `B: ${pct(b)}`
+  const head = `A: ${hl(a)}, ${pa}${cmp.a?.a_is_b ? ' (A uses B\'s timetable: B\'s search found fewer conflicts)' : ''} · ${bLabel}, ${hl(b)}`
   // A cost only exists when B holds a professor preference that A broke; otherwise B is A's problem again.
   if (!b.preferences || !(a.preferences_unmet ?? []).length) return `${head} — same problem as A: no extra professor preferences approved`
   const cost = ob - oa
@@ -244,7 +274,8 @@ function CompareTable({ ws }: { ws: Workspace }) {
     return hit.length ? `${hit.map(([k, v]) => `${k}: ${v}`).join(', ')}${hit.length < Object.keys(o ?? {}).length ? '; the rest 0' : ''}` : 'all 0'
   }
   const rows: [string, (s: Summary) => React.ReactNode][] = [
-    ['Cohort conflicts (total)', (s) => total(s.overlaps)],
+    ['Students without a clash-free week', (s) => total(s.stranded)],
+    ['Cohort conflicting pairs (total)', (s) => total(s.overlaps)],
     ['Conflicts per cohort', (s) => perCohort(s.overlaps)],
     ['Preferences met', (s) => s.preferences_met_pct == null ? 'no preference goals' : `${s.preferences_met_pct}% (${s.preferences_met} of ${s.preferences})`],
     ['Full-time / part-time classes', (s) => `${s.taught_meetings?.['Full-time'] ?? 0} / ${s.taught_meetings?.['Part-time'] ?? 0}${s.taught_meetings?.unknown ? ` (+${s.taught_meetings.unknown} unknown)` : ''}`],
