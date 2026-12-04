@@ -156,6 +156,26 @@ def decide_proposed_teacher(body: dict, req: Request):
         return _out(store)
 
 
+@router.post("/workspace/cards/{name}/keep", response_model=m.Workspace)
+def keep_card_value(name: str, body: dict, req: Request):
+    """A card's rank or full/part time differs from the faculty list and is newer: keep `faculty` (the
+    faculty list's value) or `card` (the card's value; the person in the database is updated). Logged."""
+    from api.routes import _out
+    from api.workspace import now
+    from db import cards as dbcards
+    store = req.app.state.store
+    info = REQUEST.get()
+    with errors(), store.lock:
+        ws = store.ws
+        try:
+            store.save(during=lambda s: dbcards.choose(s, ws, name, str(body.get("field", "")), str(body.get("keep", "")),
+                                                       info.client if info else "server", now(), store.term_id))
+        except (NotFound, Refused):
+            store.reload()  # nothing was saved: drop any half-made change
+            raise
+        return _out(store)
+
+
 @router.get("/course-formats")
 def course_formats():
     with tx() as s:

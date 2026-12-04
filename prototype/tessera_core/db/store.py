@@ -21,6 +21,8 @@ import json
 import threading
 from dataclasses import dataclass
 
+from db import cards as dbcards
+from db import changes
 from db import workspace as dbw
 from db.start_term import seat_edits, seat_values
 from db.engine import ensure_ready, transaction
@@ -96,7 +98,8 @@ class DbStore:
             row = dbw.get_entry(s, tid)
             data, version = (copy.deepcopy(row.data), row.version) if row else ({}, 0)
             data = self._hooks.resolve(s, tid, data)
-        ws = Entry(loaded(data))
+            ws = Entry(loaded(data))
+            dbcards.link_people(s, ws, recheck=True)  # people added since (a faculty import) are found
         ws.db_version = version
         self.term_id, self.version, self._ws = tid, version, ws
         self._saves, self._base = [], version
@@ -134,7 +137,9 @@ class DbStore:
 
     # ------------------------------------------------------------------ saving
 
-    def save(self) -> None:
+    def save(self, during=None) -> None:
+        """Write the entry back. `during(session)` runs first in the SAME transaction (a change to the
+        reference data that goes with this workspace change: both are saved, or neither)."""
         from api.defaults import seed_defaults
         from api.workspace import now
         from db.rules import ensure_scopes
@@ -156,6 +161,14 @@ class DbStore:
                 {k: v for k, v in seats.items() if k[0] in old_ids}, client, ws["saved_at"])
             try:
                 with transaction(self.engine()) as s:
+                    if during:
+                        during(s)
+                    dbcards.link_people(s, ws)
+                    for e in dbcards.check_faculty(s, ws, json.loads(self._stored.get("cards") or "{}"),
+                                                   ws["saved_at"]):
+                        changes.log(s, "card", e["card"], "update", before={e["field"]: e["before"]},
+                                    after={e["field"]: e["after"], "flagged": e["flagged"]}, term_id=self.term_id,
+                                    by="person" if info else "agent")
                     data = self._hooks.persist(s, self.term_id, ws)
                     dumped = {k: _dump(v) for k, v in data.items()}
                     changed = sorted(k for k in dumped.keys() | self._stored.keys()
@@ -221,6 +234,7 @@ class DbStore:
             data = loaded(dbw.check_file(copy.deepcopy(data)))
             with transaction(self.engine()) as s:
                 read = dbw.term_status_for_import(s, term_id, replace)
+                dbcards.link_people(s, data)  # unmatched instructors: card kept under the name, person_id None
                 stored = self._hooks.persist(s, term_id, data)
                 new = dbw.save_entry(s, term_id, stored, read, sorted(stored), by=by)
             if term_id == self.term_id:

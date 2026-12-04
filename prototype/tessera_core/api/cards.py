@@ -635,6 +635,10 @@ def resolve_stale(name: str, body: StaleIn, req: Request):
         if body.field not in (c.get("stale") or []):
             raise HTTPException(404, "nothing to decide for that field")
         c["stale"].remove(body.field)
+        from db.store import REQUEST  # B4: keep the decision, who made it and when
+        info = REQUEST.get()
+        c.setdefault("stale_decisions", []).append({"field": body.field, "decision": "keep" if body.keep else "remove",
+                                                    "who": info.client if info else "server", "at": now()})
         if not body.keep:
             c["fields"].pop(body.field, None)
             c["from"].pop(body.field, None)
