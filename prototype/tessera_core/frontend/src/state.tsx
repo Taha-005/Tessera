@@ -15,10 +15,10 @@ api.use({
     for (const [k, v] of Object.entries(sync.headers())) request.headers.set(k, v)
     return request
   },
-  async onResponse({ response }) {
+  async onResponse({ request, response }) {
     if (response.ok) {
       const v = response.headers.get('X-Workspace-Version')
-      sync.seen(response.headers.get('X-Workspace-Term'), v === null ? null : Number(v))
+      sync.answered(request.method, new URL(request.url).pathname, response.headers.get('X-Workspace-Term'), v === null ? null : Number(v))
     } else if (response.status === 409) {
       const body = await response.clone().json().catch(() => ({})) as { detail?: unknown }
       if (typeof body.detail === 'string' && /reload/i.test(body.detail)) sync.markStale(body.detail)

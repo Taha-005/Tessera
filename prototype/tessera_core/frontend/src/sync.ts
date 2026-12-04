@@ -45,6 +45,16 @@ export class WorkspaceSync {
     }
   }
 
+  /** Any successful answer. The answer to this tab's own term switch (PUT /api/db/terms/current) already names
+   *  the new term, so it is followed, not taken as a switch made in another window. */
+  answered(method: string, path: string, term: string | null, version: number | null): void {
+    if (method === 'PUT' && path.endsWith('/api/db/terms/current') && term && version !== null && !Number.isNaN(version)) {
+      this.switched(term, version)
+    } else {
+      this.seen(term, version)
+    }
+  }
+
   /** This tab switched the term itself: start following the new one. */
   switched(term: string, version: number): void {
     this.term = term
