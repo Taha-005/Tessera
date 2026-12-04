@@ -25,7 +25,7 @@ body { margin: 0; font-family: var(--font-sans); font-size: 12px; color: var(--c
   .panel { @apply rounded-[3px] bg-white border border-line; }
   .panel-head { @apply flex items-center justify-between px-3 py-2 border-b border-line text-[13px] font-semibold text-ink; }
   .field { @apply h-7 rounded-[2px] border border-field bg-white px-2 text-[12px] text-body outline-none focus:border-link; }
-  .btn { @apply inline-flex h-7 items-center gap-1 rounded-[3px] border border-button bg-gradient-to-b from-white to-[#e9edf0] px-3 text-[12px] text-ink hover:to-[#dde3e8] disabled:opacity-50 disabled:cursor-not-allowed; }
-  .btn-primary { @apply inline-flex h-7 items-center gap-1 rounded-[3px] border border-brand-dark bg-brand px-3 text-[12px] font-semibold text-white hover:bg-brand-dark disabled:opacity-50 disabled:cursor-not-allowed; }
-  .btn-link { @apply text-link underline-offset-2 hover:underline; }
+  .btn { @apply inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-[3px] border border-button bg-gradient-to-b from-white to-[#e9edf0] px-3 text-[12px] text-ink hover:to-[#dde3e8] disabled:opacity-50 disabled:cursor-not-allowed; }
+  .btn-primary { @apply inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-[3px] border border-brand-dark bg-brand px-3 text-[12px] font-semibold text-white hover:bg-brand-dark disabled:opacity-50 disabled:cursor-not-allowed; }
+  .btn-link { @apply whitespace-nowrap text-link underline-offset-2 hover:underline; }
 }

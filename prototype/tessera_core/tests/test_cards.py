@@ -35,7 +35,7 @@ def test_hand_edited_fields_become_approved_rules(client):
 
 
 def test_card_edit_is_input_checked(client):
-    r = client.put("/api/cards/p", json={"fields": {"not_before": "25:00"}})
+    r = client.put("/api/cards/p", json={"fields": {"slots": [{"days": "TR", "start": "25:00", "end": "26:00"}]}})
     assert r.status_code == 422 and "HH:MM" in r.text
 
 
@@ -63,3 +63,13 @@ def test_counts_and_deleting_a_card_rule_clears_the_field(client):
     assert r["type"] == "teach_count" and r["params"]["exact"] == 3
     ws = client.delete(f"/api/rules/{r['id']}").json()
     assert "counts" not in ws["cards"]["p"]["fields"] and "counts" not in card_rules(ws, "p")
+
+
+def test_rank_and_employment_are_saved_on_the_card(client):
+    ws = client.put("/api/cards/p", json={"rank": "Lecturer", "employment": "Part-time"}).json()
+    p = next(x for x in ws["professors"] if x["name"] == "p")
+    assert p["rank"] == "Lecturer" and p["employment"] == "Part-time"
+    ws = client.put("/api/cards/p", json={"rank": "", "employment": ""}).json()
+    p = next(x for x in ws["professors"] if x["name"] == "p")
+    assert p["rank"] is None and p["employment"] is None
+    assert client.put("/api/cards/p", json={"employment": "sometimes"}).status_code == 422

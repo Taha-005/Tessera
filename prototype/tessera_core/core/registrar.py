@@ -31,6 +31,11 @@ AUB = {"lecture_MWF": ("MWF", 50, ["08:00", "09:00", "10:00", "11:00", "12:00", 
        "lecture_TR": ("TR", 75, ["08:00", "09:30", "11:00", "12:30", "14:00", "15:30", "17:00"])}
 
 
+
+# Department decisions on course format (2026-12-03): these courses never share a lecture or recitation
+# between sections; one section = its own lecture + its own part, sized like last year's lecture (210: 36).
+OWN_PARTS = {"EECE 210"}
+
 def _hm(s: str) -> str:
     s = s.strip().replace(":", "")
     return f"{s[:-2].zfill(2)}:{s[-2:]}"
@@ -80,14 +85,17 @@ def display_names(people: list[tuple[str, str]]) -> dict[tuple[str, str], str]:
     return {p: shown[person_key(*p)] for p in people}
 
 
-def _kind(stype: str, days: str, minutes: int, alone: bool) -> str:
+def _kind(stype: str, days: str, minutes: int, alone: bool, start: str = "") -> str:
     """By the meeting's shape. The registrar's type is only trusted for a section with ONE meeting
     (EECE 380-4 is typed "Lecture" for both its MWF lecture and its 75-min evening session)."""
     if alone:
         return "lab" if stype == "Lab" else "lecture"
     if len(days) >= 2:
         return "lecture"
-    return "lab" if minutes >= 100 else "recitation"
+    if minutes >= 150:
+        return "lab"
+    # 1h45 single-day sessions: evening ones (17:00+, e.g. EECE 210 / 290) are recitations, others labs
+    return "recitation" if minutes < 100 or start >= "17:00" else "lab"
 
 
 def _slot_key(days: str, minutes: int) -> str:
@@ -144,7 +152,7 @@ def import_registrar(csv_text: str, faculty: list[tuple[str, str]] = (), pools: 
         for m in ms.values():
             mins = _min(m["end"]) - _min(m["start"])
             stype = next(iter(m["types"])) if len(m["types"]) == 1 else "Multiple Sessions"
-            parts.append({**m, "minutes": mins, "kind": _kind(stype, m["days"], mins, len(ms) == 1),
+            parts.append({**m, "minutes": mins, "kind": _kind(stype, m["days"], mins, len(ms) == 1, m["start"]),
                           "slot": _slot_key(m["days"], mins)})
         parts.sort(key=lambda p: (order.get(p["kind"], 9), p["start"], p["days"]))
         seen = Counter()
@@ -248,6 +256,9 @@ def import_registrar(csv_text: str, faculty: list[tuple[str, str]] = (), pools: 
                 g_room[t + (frozenset(p["rooms"]),)].append(sid[c])
             groups = [g for g in g_user.values()]
             comp = {"kind": kind, "name": n, "slot_kinds": kinds_used, "teacher": teacher}
+            if kind in ("lab", "recitation"):  # default: the start times this part used last year
+                comp["starts"] = sorted({p["start"] for _, p in mine})
+                comp["last_starts"] = list(comp["starts"])
             if any(len(g) > 1 for g in groups):
                 comp["groups"] = groups
             comps.append(comp)
@@ -290,6 +301,12 @@ def import_registrar(csv_text: str, faculty: list[tuple[str, str]] = (), pools: 
             course["last_year"] = last_year  # a hint for the screen, never a rule
         from core.planning import current
         course["last_counts"] = current(course)  # last year's sections and meetings per part, for comparison
+        if cid in OWN_PARTS:  # department decision: each section has its own lecture and recitation (no sharing)
+            size = (course.get("seats") or {}).get("lecture")
+            for cp in comps:
+                cp.pop("groups", None)
+            if size:
+                course["seats"] = {cp["name"]: size for cp in comps}
         also = [b for b, a in alias.items() if a == cid]
         if also:
             course["also"] = also

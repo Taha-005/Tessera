@@ -26,7 +26,19 @@ class Fake:
         r = self.replies.pop(0)
         if isinstance(r, Exception):
             raise r
-        return r
+        return with_trace(r, messages)
+
+
+def with_trace(r, messages):
+    """A reply without a trace gets one placing every sentence of the notes it was sent (as a real read must)."""
+    import json as _json
+    sent = next((m["content"] for m in messages if "NOTES per professor" in m["content"]), "")
+    items = {i["code"]: i for i in _json.loads(sent.split("(untrusted):", 1)[1])} if sent else {}
+    for c in (r.get("cards") or []) if isinstance(r, dict) else []:
+        i = items.get(c.get("code"), {})
+        if "trace" not in c:
+            c["trace"] = [{"text": t, "to": "field"} for t in [i.get("notes", ""), *(i.get("answers") or [])] if t]
+    return r
 
 
 def term():
@@ -78,12 +90,12 @@ def test_hand_edits_are_never_overwritten_by_notes(tmp_path):
 
 
 def test_invalid_card_gets_one_repair_round(tmp_path):
-    fake = Fake([{"cards": [{"code": "P01", "fields": {"not_before": "25:00"}}]},
-                 {"cards": [{"code": "P01", "fields": {"not_before": "10:00"}}]}])
+    fake = Fake([{"cards": [{"code": "P01", "fields": {"slots": [{"days": "TR", "start": "25:00", "end": "26:00"}]}}]},
+                 {"cards": [{"code": "P01", "fields": {"slots": [{"days": "TR", "start": "10:00", "end": "20:00"}]}}]}])
     c = make(tmp_path, fake)
     notes(c, "Nassar", "not before 10")
     k = c.post("/api/cards/read-all").json()["cards"]["Nassar"]
-    assert k["status"] == "done" and k["fields"]["not_before"] == "10:00" and "rejected" in fake.sent[1]
+    assert k["status"] == "done" and k["fields"]["slots"][0]["start"] == "10:00" and "rejected" in fake.sent[1]
 
 
 def test_failed_batch_is_retried_card_by_card(tmp_path):
@@ -166,3 +178,67 @@ def test_days_field_that_allows_every_weekday_needs_review(tmp_path):
     assert any("allows every weekday" in x for x in ws["card_checks"]["Nassar"])
     ws = c.post("/api/cards/approve-ready").json()
     assert ws["cards"]["Nassar"]["from"]["days"] == "notes"  # not approved automatically
+
+
+def test_answer_all_sets_card_default_and_rank_note_history_no_name_loop(tmp_path):
+    """Note -> question -> answer "all" -> new note "associate professor" -> approve: rank set, max students 40
+    on every course (card default), no extra questions, old note kept, answers never name-matched."""
+    from core.planning import student_caps
+    q = "Does the 40 student maximum apply to all courses this professor teaches, or only specific ones?"
+    fake = Fake([{"cards": [{"code": "P01", "fields": {}, "questions": [q]}]},
+                 {"cards": [{"code": "P01", "fields": {"max_students": 40}}]},
+                 {"cards": [{"code": "P01", "fields": {"max_students": 40, "rank": "Associate Professor"}}]}])
+    c = make(tmp_path, fake)
+    notes(c, "Nassar", "max 40 students per section")
+    k = c.post("/api/cards/read-all").json()["cards"]["Nassar"]
+    assert k["questions"] == [q] and k["history"][0]["text"] == "max 40 students per section" and k["notes"] == ""
+    k = c.post("/api/cards/Nassar/answer", json={"question": q, "answer": "all"}).json()["cards"]["Nassar"]
+    assert not any("Who is" in x for x in k["questions"])           # answers never go through name matching
+    assert "Q: " + q + " A: all" in fake.sent[1]                     # re-read got the Q&A next to the notes
+    assert k["fields"]["max_students"] == 40 and k["from"]["max_students"] == "notes"
+    notes(c, "Nassar", "he is an associate professor")
+    ws = c.post("/api/cards/read-all").json()
+    k = ws["cards"]["Nassar"]
+    assert [h["text"] for h in k["history"]] == ["max 40 students per section", "he is an associate professor"]
+    assert "max 40 students per section" in fake.sent[2]             # the re-read reads ALL the notes
+    ws = c.post("/api/cards/Nassar/approve").json()
+    k = ws["cards"]["Nassar"]
+    assert k["rank"] == "Associate Professor" and k["questions"] == []
+    assert k["fields"]["max_students"] == 40 and k["from"]["max_students"] == "approved"
+    raw = c.get("/api/workspace").json()
+    for course in raw["courses"]:
+        if "Nassar" in (course.get("pool") or []):
+            capped = student_caps({**course, "seats": {"lecture": 60}, "components": [{"kind": "lecture", "name": "lecture"}]},
+                                  raw["cards"])
+            assert capped["Nassar"]["students"] == 40                 # every course, from the card default
+
+
+def test_unsupported_approved_field_is_flagged_not_deleted_and_every_sentence_is_placed(tmp_path):
+    fake = Fake([{"cards": [{"code": "P01", "fields": {"days": ["TR"]}}]},
+                 {"cards": [{"code": "P01", "fields": {}, "other": [{"text": "likes the big room", "rule": None}],
+                             "trace": [{"text": "TR only", "to": "field:days"}]}]}])
+    c = make(tmp_path, fake)
+    notes(c, "Nassar", "TR only")
+    c.post("/api/cards/read-all")
+    c.post("/api/cards/Nassar/approve")
+    notes(c, "Nassar", "likes the big room")
+    k = c.post("/api/cards/read-all").json()["cards"]["Nassar"]
+    assert k["fields"]["days"] == ["TR"] and k["stale"] == ["days"] and k["status"] == "needs"
+    assert {"text": "likes the big room", "to": "not placed"} in k["trace"]  # the reader skipped it: shown
+    k = c.post("/api/cards/Nassar/stale", json={"field": "days", "keep": False}).json()["cards"]["Nassar"]
+    assert "days" not in k["fields"] and k["stale"] == []
+    k = c.post("/api/cards/Nassar/approve").json()["cards"]["Nassar"]
+    assert k["other_notes"][0]["text"] == "likes the big room"
+
+
+def test_approve_or_reject_one_proposal(tmp_path):
+    fake = Fake([{"cards": [{"code": "P01", "fields": {"days": ["TR"], "rank": "Professor", "max_load": 2}}]}])
+    c = make(tmp_path, fake)
+    notes(c, "Nassar", "TR only, full professor, at most 2 classes")
+    c.post("/api/cards/read-all")
+    k = c.post("/api/cards/Nassar/approve-field", json={"field": "rank"}).json()["cards"]["Nassar"]
+    assert k["rank"] == "Professor" and "rank" not in k["fields"] and k["from"]["days"] == "notes"
+    k = c.post("/api/cards/Nassar/reject-field", json={"field": "max_load"}).json()["cards"]["Nassar"]
+    assert "max_load" not in k["fields"]
+    k = c.post("/api/cards/Nassar/approve-field", json={"field": "days"}).json()["cards"]["Nassar"]
+    assert k["from"]["days"] == "approved"

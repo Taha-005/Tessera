@@ -20,6 +20,8 @@ def describe(c: dict) -> str:
     if t in ("instructor_time_window", "component_time_window"):
         who = p.get("instructor_id") or (
             f"{p.get('course_id') + ' ' if p.get('course_id') else 'all '}{p['component']}s")
+        if p.get("below_number"):
+            who += f" of courses numbered below {p['below_number']}"
         parts = []
         if p.get("earliest"):
             parts.append(f"start at or after {p['earliest']}")
@@ -37,6 +39,13 @@ def describe(c: dict) -> str:
     if t == "cohort_overlap":
         return ("Keep overlaps between courses a cohort needs as few as possible, weighted by students affected ("
                 + ", ".join(f"{c['id']} {c['students']}" for c in p["cohorts"]) + ")")
+    if t == "fulltime_first":
+        n = len(p.get("targets") or {})
+        return ("Full-timers first: each full-timer gets classes up to their target load before part-timers get more"
+                " (part-timers still teach)" + (f"; {n} full-timers" if n else ""))
+    if t == "day_balance":
+        s = p["max_share"]
+        return f"Lectures across the department: between 50/50 and {s}/{100 - s} MWF vs TR (counted by lecture sections)"
     if t == "clash_exception":
         return f"{p['a']} and {p['b']} MAY clash ({p['reason']})"
     if t == "teach_count":
@@ -44,6 +53,10 @@ def describe(c: dict) -> str:
         return f"{p['instructor_id']} teaches {n} sections of {p['course_id']}"
     if t == "max_load":
         return f"{p['instructor_id']} teaches at most {p['max']} classes in total (a shared lecture counts once)"
+    if t == "instructor_windows":
+        slots = " or ".join(f"{w['days']} {w['start']}-{w['end']}" for w in p["windows"])
+        verb = "MUST" if c.get("hard", True) else f"PREFERS (weight {c.get('weight')}) to"
+        return f"{p['instructor_id']} {verb} teach only within: {slots}"
     if t == "instructor_blocked":
         verb = "MUST NOT" if c.get("hard", True) else f"PREFERS (weight {c.get('weight')}) not to"
         return f"{p['instructor_id']} {verb} teach on {p['days']} {p['start']}-{p['end']}"

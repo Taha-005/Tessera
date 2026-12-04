@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import replace
+import re
 from itertools import combinations
 
 from core.term import Meeting, TimeOption, to_min
@@ -48,8 +49,19 @@ def instructor_time_window(p: dict, m: Meeting, opt: TimeOption) -> bool:
     return _in_window(opt, p)
 
 
+def course_number(cid: str) -> int | None:
+    """EECE 210 -> 210 (the first 3-digit number in the code)."""
+    found = re.search(r"\d{3}", cid or "")
+    return int(found.group()) if found else None
+
+
+def below(p: dict, course: str) -> bool:
+    """True when the rule covers this course: no "below_number", or the course number is under it."""
+    return not p.get("below_number") or (course_number(course) or 0) < p["below_number"]
+
+
 def component_time_window(p: dict, m: Meeting, opt: TimeOption) -> bool:
-    if m.component != p["component"] or (p.get("course_id") and m.course != p["course_id"]):
+    if m.component != p["component"] or (p.get("course_id") and m.course != p["course_id"]) or not below(p, m.course):
         return True
     return _in_window(opt, p)
 
@@ -68,15 +80,25 @@ def instructor_blocked(p: dict, m: Meeting, opt: TimeOption) -> bool:
     return not (set(opt.days) & set(p["days"]) and opt.start < to_min(p["end"]) and to_min(p["start"]) < opt.end)
 
 
+def fits_a_window(days: str, start: int, end: int, windows: list[dict]) -> bool:
+    """A meeting fits when ALL its days and its whole time are inside one window."""
+    return any(set(days) <= set(w["days"]) and to_min(w["start"]) <= start and end <= to_min(w["end"]) for w in windows)
+
+
+def instructor_windows(p: dict, m: Meeting, opt: TimeOption) -> bool:
+    return m.instructor != p["instructor_id"] or fits_a_window(opt.days, opt.start, opt.end, p["windows"])
+
+
 TIME_FILTERS: dict[str, Callable[[dict, Meeting, TimeOption], bool]] = {
     "instructor_days": instructor_days,
     "instructor_time_window": instructor_time_window,
     "component_time_window": component_time_window,
     "course_days": course_days,
     "instructor_blocked": instructor_blocked,
+    "instructor_windows": instructor_windows,
 }
 # Filters that depend on WHO teaches: with a pool they apply to (meeting, teacher) pairs.
-BY_TEACHER = {"instructor_days", "instructor_time_window", "instructor_blocked"}
+BY_TEACHER = {"instructor_days", "instructor_time_window", "instructor_blocked", "instructor_windows"}
 
 
 def apply_time_filter(ctx, con: dict) -> None:
@@ -143,9 +165,14 @@ def apply_no_clash_group(ctx, con: dict) -> None:
     course_ids = list(dict.fromkeys(p["course_ids"]))  # 440 and 640 are one course once cross-listed
     groups = {c: ctx.term.sections_of(c) for c in course_ids}
     members = [s for c in course_ids for s in groups[c]]
-    anchors = members if p.get("mode", "every_section") == "every_section" else [None]
+    every = p.get("mode", "every_section") == "every_section"
+    # every_section ignores fixed-slot labs (accepted exception: lab vs anything); then one extra witness with
+    # every meeting counted, so at least one section of each fixed lab stays clash-free with the other courses.
+    fixed = every and any(mt.fixed for s in members for mt in ctx.mtgs[s.id])
+    anchors = (members + ([None] if fixed else [])) if every else [None]
     on = ctx.switch[con["id"]]
     for anchor in anchors:
+        clash = ctx.overlap_clash if anchor is not None and every else ctx.clash
         tag = anchor.id if anchor else "any"
         pick = {s.id: ctx.model.NewBoolVar(f"{con['id']} {tag} picks {s.id}") for s in members}
         for course, secs in groups.items():
@@ -156,7 +183,9 @@ def apply_no_clash_group(ctx, con: dict) -> None:
         for a, b in combinations(members, 2):
             if a.course == b.course or frozenset((a.id, b.id)) in ctx.exempt:
                 continue
-            ctx.model.AddBoolOr([pick[a.id].Not(), pick[b.id].Not(), ctx.clash(a, b).Not()]).OnlyEnforceIf(on)
+            v = clash(a, b)
+            if v is not None:
+                ctx.model.AddBoolOr([pick[a.id].Not(), pick[b.id].Not(), v.Not()]).OnlyEnforceIf(on)
 
 
 # ------------------------------------------------------------------ instructor pools
@@ -241,17 +270,68 @@ def overlap_weights(term, con: dict) -> dict[frozenset, int]:
     return {k: max(1, round(v * OVERLAP_SCALE)) for k, v in acc.items()}
 
 
+def overlap_cohorts(term, con: dict) -> dict[frozenset, int]:
+    """Section pair -> how many cohorts take both courses (the summary counts an overlap once per cohort)."""
+    acc: dict[frozenset, int] = {}
+    for co in con["params"]["cohorts"]:
+        courses = list(dict.fromkeys(term.canon(c) for c in co["course_ids"]))
+        for x, y in combinations(courses, 2):
+            for a in term.sections_of(x):
+                for b in term.sections_of(y):
+                    k = frozenset((a.id, b.id))
+                    acc[k] = acc.get(k, 0) + 1
+    return acc
+
+
 def apply_cohort_overlap(ctx, con: dict) -> None:
     """Soft, own objective level: each overlapping pair costs its weight. `apart` pairs never overlap
     (used to ask "could this overlap be avoided?")."""
     for (a, b) in con["params"].get("apart", []):
         ctx.model.AddBoolOr([ctx.clash(ctx.term.section(a), ctx.term.section(b)).Not(), ctx.switch[con["id"]].Not()])
+    times = overlap_cohorts(ctx.term, con)
     for k, w in overlap_weights(ctx.term, con).items():
         if k in ctx.exempt:
             continue
         a, b = sorted(k)
-        ctx.overlaps.append((w, ctx.clash(ctx.term.section(a), ctx.term.section(b)), con["id"]))
+        v = ctx.clash(ctx.term.section(a), ctx.term.section(b))
+        ctx.overlaps.append((w, v, con["id"]))
+        ctx.overlap_count.append((times.get(k, 1), v))  # counted once per cohort, as the summary counts
+
+
+def apply_fulltime_first(ctx, con: dict) -> None:
+    """Soft, own level: each full-timer's taught meetings below their target cost 1 each. Nothing beyond the
+    target, so part-timers still teach."""
+    for who, target in sorted((con["params"].get("targets") or {}).items()):
+        terms, const = [], 0
+        for m in ctx.term.meetings:
+            for p, lit in ctx.teachers(m):
+                if p == who:
+                    if lit is True:
+                        const += 1
+                    else:
+                        terms.append(lit)
+        if not target or const >= target:
+            continue
+        short = ctx.model.NewIntVar(0, target, f"{who} below target load")
+        ctx.model.Add(short >= target - const - sum(terms))
+        ctx.fulltime.append((who, target, short))
+
+
+def apply_day_balance(ctx, con: dict) -> None:
+    """Soft: MWF vs TR lectures across the department (each lecture meeting once, a shared lecture once).
+    The bigger side may hold at most max_share % of them; each lecture beyond costs 1."""
+    lect = [m for m in ctx.term.meetings if m.component == "lecture"]
+    n = len(lect)
+    if n < 2:
+        return
+    top = n * con["params"]["max_share"] // 100
+    tr = sum(ctx.on_tr(m) for m in lect)
+    over = ctx.model.NewIntVar(0, n, "MWF/TR imbalance")
+    ctx.model.Add(over >= tr - top)
+    ctx.model.Add(over >= (n - tr) - top)
+    ctx.day_balance.append((n, over))
 
 
 GROUPS = {"cohort_overlap": apply_cohort_overlap, "no_clash_group": apply_no_clash_group, "teach_count": apply_teach_count,
-          "max_load": apply_max_load, "fixed_section": apply_fixed_section}
+          "max_load": apply_max_load, "fixed_section": apply_fixed_section, "fulltime_first": apply_fulltime_first,
+          "day_balance": apply_day_balance}

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, errorText, type Workspace } from './api/client'
+import { DraftSync } from './draft'
 
 /** The one workspace, loaded from the backend and replaced by every change's answer. */
 export function useWorkspace() {
@@ -81,3 +82,46 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
 }
 
 export const useConfirm = () => useContext(ConfirmCtx)
+
+/** A text box that auto-saves: local draft + debounced save; server answers never overwrite newer typing.
+ *  Spread `bind` on the input: value, onChange, onFocus, onBlur. */
+export function useDraft(server: string, save: (v: string, done: () => void) => void, ms = 600) {
+  const d = useRef(new DraftSync(server)).current
+  const [, render] = useState(0)
+  const latest = useRef(server)
+  latest.current = server
+  useEffect(() => { if (d.server(server)) render((n) => n + 1) }, [server, d])
+  const debounced = useDebounced((p: { v: string; seq: number }) => save(p.v, () => d.saved(p.seq)), ms)
+  const set = (v: string) => { const seq = d.edit(v); render((n) => n + 1); debounced({ v, seq }) }
+  return {
+    value: d.value, set, dirty: d.dirty,
+    bind: {
+      value: d.value,
+      onChange: (e: { target: { value: string } }) => set(e.target.value),
+      onFocus: () => { d.focused = true },
+      onBlur: () => { d.focused = false; if (d.server(latest.current)) render((n) => n + 1) },
+    },
+  }
+}
+
+// ------------------------------------------------------------------ assistant panel (open on every tab)
+
+type AssistantState = {
+  open: boolean; focus: string | null; prefill: { text: string; n: number } | null
+  show: (focus?: string | null, text?: string) => void; close: () => void
+}
+const AssistantCtx = createContext<AssistantState>({ open: false, focus: null, prefill: null, show: () => {}, close: () => {} })
+
+export function AssistantProvider({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  const [focus, setFocus] = useState<string | null>(null)
+  const [prefill, setPrefill] = useState<{ text: string; n: number } | null>(null)
+  const value: AssistantState = {
+    open, focus, prefill,
+    show: (f, text) => { setOpen(true); if (f !== undefined) setFocus(f); if (text) setPrefill((p) => ({ text, n: (p?.n ?? 0) + 1 })) },
+    close: () => setOpen(false),
+  }
+  return <AssistantCtx.Provider value={value}>{children}</AssistantCtx.Provider>
+}
+
+export const useAssistant = () => useContext(AssistantCtx)

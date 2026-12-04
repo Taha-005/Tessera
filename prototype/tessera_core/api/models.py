@@ -29,6 +29,8 @@ class Component(BaseModel):
     slot_kinds: list[str]
     teacher: Literal["section", "ta"] = "section"
     groups: list[list[str]] | None = None   # shared meetings; absent = one per section
+    starts: list[str] | None = None         # allowed start times (default for labs/recitations: last year's); absent = full grid
+    last_starts: list[str] | None = None    # the start times this part used last year (from the import)
 
 
 class Course(BaseModel):
@@ -41,6 +43,9 @@ class Course(BaseModel):
     slot_kinds: list[str] | None = None
     pool: list[str] | None = None            # who can teach it (the solver picks per teaching unit)
     last_year: dict[str, int] | None = None  # hint from the import, never a rule
+    caps: dict[str, int] | None = None       # own soft caps per person (default: last year + 1)
+    e_classrooms: int | None = None          # "Add e-classroom" ticked: how many labs are e-classrooms (40 seats)
+    cap_note: str | None = None              # set by the server: the caps don't cover the sections
     seats: dict[str, int] | None = None      # max seats: "section" and per part (meeting)
     plan_override: dict[str, int] | None = None  # department's own section / meeting counts
     seats_note: str | None = None            # e.g. "test value"
@@ -73,9 +78,10 @@ class Rule(BaseModel):
     params: dict[str, Any] = Field(default_factory=dict)
     source: str | None = None
     status: RuleStatus
-    origin: Literal["agent", "form", "answer", "import", "card", "plan"]
+    origin: Literal["agent", "form", "answer", "import", "card", "plan", "defaults", "card_other"]
     card: str | None = None        # professor card this rule comes from
     card_field: str | None = None
+    scope: Literal["term", "permanent"] | None = None  # this semester only, or every term (default: term)
     text: str
     problems: list[str]
 
@@ -103,6 +109,9 @@ class Professor(BaseModel):
     name: str
     sections: int
     rank: str | None = None
+    employment: str | None = None  # "Full-time" | "Part-time" (set on the card, else read from the faculty list)
+    target_load: int | None = None  # full-timer's target load, given by the department (on the card)
+    last_load: int = 0              # last year's sections (the estimate used while no target is given)
 
 
 class Usage(BaseModel):
@@ -115,6 +124,7 @@ class Usage(BaseModel):
 
 class Settings(BaseModel):
     time_limit: float = Field(30, ge=5, le=600)
+    solve_mode: Literal["students", "students_profs"] = "students_profs"  # A students first / B + professors
 
 
 class TimetableRow(BaseModel):
@@ -127,6 +137,7 @@ class TimetableRow(BaseModel):
     course: str
     component: str
     no_teacher: bool = False   # a lecture nobody can teach: scheduled, flagged
+    e_classroom: bool = False  # this lab is in an e-classroom (40 seats)
     chosen: bool = False       # teacher picked by the solver from the pool
     instructor: str | None = None
     time: str
@@ -224,6 +235,9 @@ class Workspace(BaseModel):
     planning: dict[str, Any] | None = None
     plan_counts: dict[str, Any] = Field(default_factory=dict)
     cohort_report: list[dict[str, Any]] = Field(default_factory=list)
+    assistant: dict[str, Any] = Field(default_factory=dict)  # {messages, log}: the chat and every applied change
+    compare: dict[str, Any] | None = None  # "Compare both": {at, a, b, summary: {a, b}}
+    draft_result: Result | None = None  # a solve the assistant ran: a draft until a person uses it
     saved_at: str | None
 
 
@@ -252,6 +266,7 @@ class RuleIn(BaseModel):
     weight: int | None = None
     params: dict[str, Any] = Field(default_factory=dict)
     source: str | None = None
+    scope: Literal["term", "permanent"] | None = None
 
 
 class StatusIn(BaseModel):
@@ -263,7 +278,11 @@ class AnswerIn(BaseModel):
 
 
 class SolveIn(BaseModel):
-    mode: Literal["preferences_first", "weights"] = "preferences_first"
+    mode: Literal["preferences_first", "weights", "students", "students_profs"] = "preferences_first"
+
+
+class PickIn(BaseModel):
+    which: Literal["a", "b", "before"]
 
 
 class FixIn(BaseModel):

@@ -243,6 +243,8 @@ def test_import_builds_structure_from_an_export():
     lect, lab = c["EECE 330"]["components"]
     assert lect["groups"] == [["EECE 330-1", "EECE 330-2"]] and lab["teacher"] == "ta"  # shared, room ignored
     assert rep["shared_lecture_groups"]["same_room_rule"] == 0  # the room rule would have missed it
+    assert lab["starts"] == lab["last_starts"] and lab["starts"]  # labs default to last year's start times
+    assert "starts" not in lect  # lectures keep the full grid
     assert [x["slot_kinds"] for x in c["EECE 210"]["components"]] == [["lecture_MWF", "lecture_TR"]]  # M+WF -> MWF
     assert "MW_75min" in term["slot_kinds"] and "day_165min" in term["slot_kinds"]
     assert {s["instructor"] for s in c["EECE 210"]["sections"]} == {"Che A."}  # two Che -> initials

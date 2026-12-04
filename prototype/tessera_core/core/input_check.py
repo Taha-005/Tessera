@@ -17,7 +17,8 @@ COMPONENTS = {"lecture", "lab", "recitation", "in-lecture lab"}
 SCHEMAS: dict[str, dict[str, bool]] = {
     "instructor_days": {"instructor_id": True, "allowed_patterns": True},
     "instructor_time_window": {"instructor_id": True, "earliest": False, "latest": False, "days": False},
-    "component_time_window": {"component": True, "course_id": False, "earliest": False, "latest": False},
+    "component_time_window": {"component": True, "course_id": False, "earliest": False, "latest": False,
+                              "below_number": False},  # below_number 500: undergraduate courses only
     "course_days": {"course_id": True, "allowed_patterns": True, "component": False},  # default: main part
     "no_clash_group": {"cohort_id": False, "course_ids": True, "mode": False},
     "clash_exception": {"a": True, "b": True, "reason": True},
@@ -25,11 +26,17 @@ SCHEMAS: dict[str, dict[str, bool]] = {
     "teach_count": {"instructor_id": True, "course_id": True, "exact": False, "max": False},  # sections
     "max_load": {"instructor_id": True, "max": True},  # taught meetings (shared lecture = 1, TA parts = 0)
     "instructor_blocked": {"instructor_id": True, "days": True, "start": True, "end": True},
+    # available slots: every meeting the person teaches fits entirely inside ONE of the windows
+    "instructor_windows": {"instructor_id": True, "windows": True},
     "fixed_section": {"section_id": True, "instructor_id": True},
     # core planning: as few overlaps as possible between courses a cohort needs (its own objective level)
     "cohort_overlap": {"cohorts": True, "apart": False},
+    # department defaults: full-timers reach their target load first (targets filled in at solve time)
+    "fulltime_first": {"targets": False},
+    # MWF / TR balance of lectures across the department: the bigger side at most max_share %
+    "day_balance": {"max_share": True},
 }
-SOFT_ONLY = {"cohort_overlap"}
+SOFT_ONLY = {"cohort_overlap", "fulltime_first", "day_balance"}
 HARD_ONLY = {"no_clash_group", "clash_exception", "teach_count", "max_load", "fixed_section"}
 NO_CLASH_MODES = {"every_section", "at_least_one"}
 
@@ -205,6 +212,16 @@ def check_constraints(constraints: list[dict], raw_term: dict) -> list[str]:
             for key in ("exact", "max"):
                 if key in p and not (isinstance(p[key], int) and p[key] >= 0):
                     errors.append(f"{where}: {key} must be a whole number >= 0")
+        if t == "fulltime_first":
+            for who, n in (p.get("targets") or {}).items():
+                if who not in instructors:
+                    errors.append(f"{where}: unknown instructor {who!r}")
+                if not (isinstance(n, int) and n >= 0):
+                    errors.append(f"{where}: target for {who!r} must be a whole number >= 0")
+        if t == "day_balance" and not (isinstance(p.get("max_share"), int) and 50 <= p["max_share"] <= 100):
+            errors.append(f"{where}: max_share must be a whole number from 50 to 100")
+        if "below_number" in p and not (isinstance(p["below_number"], int) and p["below_number"] > 0):
+            errors.append(f"{where}: below_number must be a whole number, e.g. 500")
         if t == "max_load" and not (isinstance(p.get("max"), int) and p["max"] >= 0):
             errors.append(f"{where}: max must be a whole number >= 0")
         if t == "fixed_section":
@@ -218,6 +235,18 @@ def check_constraints(constraints: list[dict], raw_term: dict) -> list[str]:
                     errors.append(f"{where}: {key} must be HH:MM, got {p.get(key)!r}")
             if _TIME.match(str(p.get("start", ""))) and _TIME.match(str(p.get("end", ""))) and p["start"] >= p["end"]:
                 errors.append(f"{where}: start must be before end")
+        if t == "instructor_windows":
+            ws_ = p.get("windows")
+            if not isinstance(ws_, list) or not ws_:
+                errors.append(f"{where}: windows must be a non-empty list of {{days, start, end}}")
+            for w in ws_ if isinstance(ws_, list) else []:
+                if not (isinstance(w, dict) and w.get("days") and all(d in DAY_LETTERS for d in str(w["days"]))):
+                    errors.append(f"{where}: each window needs days like TR, got {w!r}")
+                    continue
+                if not (_TIME.match(str(w.get("start", ""))) and _TIME.match(str(w.get("end", "")))):
+                    errors.append(f"{where}: window start and end must be HH:MM, got {w!r}")
+                elif w["start"] >= w["end"]:
+                    errors.append(f"{where}: window start must be before end, got {w!r}")
         for key in ("earliest", "latest"):
             if key in p and not _TIME.match(str(p[key])):
                 errors.append(f"{where}: {key} must be HH:MM, got {p[key]!r}")

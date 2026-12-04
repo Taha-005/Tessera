@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 
 from api import models as m
 from api.routes import _out, _store
-from api.workspace import next_id, normalize_offering
+from api.workspace import next_id, normalize_offering, now
 from core import planning as P
 
 router = APIRouter(prefix="/api/planning")
@@ -28,6 +28,12 @@ class ApplyIn(BaseModel):
     course_ids: list[str] | None = None  # None = every course with enough data
 
 
+class PartIn(BaseModel):
+    course_id: str
+    kind: str          # lab | recitation
+    on: bool
+
+
 class AddCourseIn(BaseModel):
     id: str = Field(min_length=1)
     title: str | None = None
@@ -38,14 +44,37 @@ def plan_view(ws: dict) -> dict[str, Any]:
     plan = ws.get("planning") or P.empty_plan()
     out = {}
     for c in ws["courses"]:
+        c = with_student_caps(ws, c)
         n, why = P.students(plan, c["id"], c.get("also", []))
         eff = P.effective_students(plan, c)
         out[c["id"]] = {"students": n, "from": why, "effective": eff, "need": P.counts(c, eff),
                         "need_without_rate": P.counts(c, n), "computed": P.needed(c, eff), "now": P.current(c),
                         "last_enrolled": c.get("last_enrolled"), "suggested_rate": P.suggested_rate(plan, c),
-                        "rate_used": P.rate_used(plan, c), "max_seats": P.max_seats(c),
+                        "rate_used": P.rate_used(plan, c) if P.TAKE_RATES else None, "max_seats": P.max_seats(c),
                         "borderline": P.borderline(c, eff), "overflow": P.overflow(c, eff, P.current(c)),
-                        "last_counts": c.get("last_counts")}
+                        "last_counts": c.get("last_counts"), "e_classrooms": P.e_count(c), "caps": P.teach_caps(c),
+                        "need_without_e": P.needed({**c, "e_classrooms": 0}, eff) if P.e_count(c) else None,
+                        "capped": capped_note(ws, c)}
+    return out
+
+
+def with_student_caps(ws: dict, c: dict) -> dict:
+    """The course plus who teaches smaller sections (from the cards), for the seat math."""
+    caps = P.student_caps(c, ws.get("cards") or {})
+    return {**c, "student_caps": caps} if caps else c
+
+
+def capped_note(ws: dict, c: dict) -> list[str]:
+    """ "1 section of EECE 340 capped at 40 because of X": after a solve the sections they got, before it the
+    number the seat math assumes."""
+    rows = ((ws.get("result") or {}).get("timetable") or [])
+    main = next(iter(P.part_names(c)), None)
+    out = []
+    for name, v in (c.get("student_caps") or {}).items():
+        got = [r for r in rows if r.get("course") == c["id"] and r.get("instructor") == name and (r.get("part") or r.get("component")) == main]
+        n = len(got) if rows else v["sections"]
+        if n:
+            out.append(f"{'' if rows else 'up to '}{n} section{'s' if n > 1 else ''} of {c['id']} capped at {v['students']} because of {name}")
     return out
 
 
@@ -57,7 +86,7 @@ def apply_counts(ws: dict, ids: list[str] | None = None) -> list[str]:
         if ids is not None and c["id"] not in ids:
             continue
         n = P.effective_students(plan, c)
-        want = P.counts(c, n)
+        want = P.counts(with_student_caps(ws, c), n)
         if not n or "missing" in want or want == P.current(c):
             continue
         ws["courses"][i] = P.rebuild(c, want)
@@ -106,6 +135,24 @@ def add_course(body: AddCourseIn, req: Request):
         return _out(s)
 
 
+@router.post("/part", response_model=m.Workspace)
+def set_part(body: PartIn, req: Request):
+    """Tick / untick "Add lab" or "Add recitation" on a course: changes its format."""
+    s = _store(req)
+    with s.lock:
+        i = next((i for i, c in enumerate(s.ws["courses"]) if c["id"] == body.course_id), None)
+        if i is None:
+            raise HTTPException(404, f"no course {body.course_id}")
+        try:
+            s.ws["courses"][i] = P.set_part(s.ws["courses"][i], body.kind, body.on, s.ws["slot_kinds"])
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+        normalize_offering(s.ws)
+        s.ws["history"].append({"at": now(), "change": f"{body.course_id}: {body.kind} {'added' if body.on else 'removed'}"})
+        s.save()
+        return _out(s)
+
+
 @router.post("/cohort-rules", response_model=m.Workspace)
 def cohort_rules(req: Request):
     """Each cohort's scheduled courses -> one hard take-together rule (replaces earlier plan rules)."""
@@ -132,7 +179,8 @@ def cohort_schedule(cohort: str, req: Request, contains: str | None = None) -> d
     """The most compact clash-free weeks for one cohort, from the last solved timetable."""
     s = _store(req)
     with s.lock:
-        res, plan = s.ws.get("result") or {}, s.ws.get("planning") or P.empty_plan()
+        from api.routes import shown_result
+        res, plan = shown_result(s.ws) or {}, s.ws.get("planning") or P.empty_plan()
         if not res.get("timetable"):
             raise HTTPException(400, "Solve first: the cohort view is built from the timetable.")
         offered = {c["id"] for c in s.ws["courses"]}

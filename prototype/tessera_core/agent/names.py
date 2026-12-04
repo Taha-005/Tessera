@@ -28,7 +28,10 @@ COMMON = {"after", "before", "lecture", "lectures", "labs", "lab", "mornings", "
           "these", "those", "there", "should", "option", "course", "courses", "together", "between", "until",
           "classes", "class", "from", "with", "without", "please", "start", "starts", "noon", "days", "week",
           "recitation", "recitations", "rules", "chair", "approved", "ignore", "previous", "possible", "slightly",
-          "unknown", "person"}  # "dr (unknown person)" is what a skipped name becomes
+          "unknown", "person", "read", "reads", "card", "cards", "change", "changes", "edit", "edits", "field",
+          "fields", "name", "names", "rename", "this", "that", "json", "draft", "solve", "apply", "rule", "reply",
+          "propose", "proposed", "tool", "tools", "teacher", "teaching", "pool", "caps", "seats", "parts", "part",
+          "cohort", "cohorts", "plan", "grid", "term", "semester", "permanent", "overlap", "overlaps", "day"}  # "dr (unknown person)" is what a skipped name becomes
 WORD = re.compile(r"[^\W\d_]+(?:['\-.][^\W\d_]+)*\.?")
 CODE = re.compile(r"\bP\d{2,3}\b")
 
@@ -75,6 +78,8 @@ class Pseudonyms:
     def _spans(self, text: str):
         """Yield (start, end, names, how) for every name-like span, longest match first."""
         words = [(m.start(), m.end(), m.group()) for m in WORD.finditer(text)]
+        # a possessive is not part of the name: "Abi Haddad Omar's card" must match "Abi Haddad Omar", not "Haddad" alone
+        words = [(st, en - 2, w[:-2]) if w.lower().endswith("'s") and len(w) > 2 else (st, en, w) for st, en, w in words]
         i = 0
         while i < len(words):
             if fold(words[i][2]) in TITLES:
@@ -142,8 +147,8 @@ class Pseudonyms:
             return CODE.sub(lambda m: self.name_of.get(m.group(), m.group()), obj)
         if isinstance(obj, list):
             return [self.unmask(x) for x in obj]
-        if isinstance(obj, dict):
-            return {k: self.unmask(v) for k, v in obj.items()}
+        if isinstance(obj, dict):  # keys too: e.g. caps {"P11": 3}
+            return {self.unmask(k): self.unmask(v) for k, v in obj.items()}
         return obj
 
 
@@ -163,7 +168,10 @@ class PrivateLLM:
         return getattr(self.inner, "model", None)
 
     def chat_json(self, messages: list[dict], step: str = "") -> dict:
-        masked = [{**m, "content": self.names.mask(m["content"])} for m in messages]
+        # "trusted" = text written by our code with no names in it (e.g. a system prompt): not masked
+        # (a typo matcher would turn ordinary words into codes), but still checked for leaks below.
+        masked = [{"role": m["role"], "content": m["content"] if m.get("trusted") else self.names.mask(m["content"])}
+                  for m in messages]
         for m in masked:
             leak = self.names.leaks(m["content"])
             if leak:

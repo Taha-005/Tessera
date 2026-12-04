@@ -16,6 +16,7 @@ from ortools.sat.python import cp_model
 
 from core import checker
 from core.input_check import check_constraints, check_term
+from core.planning import E_ROOMS, teach_caps
 from core.term import Meeting, Section, Term, load_term
 from core.translate import GROUPS, TIME_FILTERS, apply_time_filter, canonical, exempt_pairs
 
@@ -42,6 +43,11 @@ class _Ctx:
                 self.model.AddExactlyOne(self.a[m.id].values())
         self.penalties: list[tuple[int, cp_model.IntVar, str]] = []
         self.overlaps: list[tuple[int, cp_model.IntVar, str]] = []  # cohort overlap level
+        self.overlap_count: list[tuple[int, cp_model.IntVar]] = []  # (cohorts taking both, clash) per pair
+        self.fulltime: list[tuple[str, int, cp_model.IntVar]] = []   # (full-timer, target, classes below it)
+        self.day_balance: list[tuple[int, cp_model.IntVar]] = []     # (lectures, MWF/TR excess)
+        self._on_tr: dict[str, object] = {}
+        self._oclash: dict[tuple[str, str], object] = {}
         self.exempt = exempt_pairs(constraints, term)
         self._clash: dict[tuple[str, str], cp_model.IntVar] = {}
         self._mclash: dict[tuple[str, str], cp_model.IntVar] = {}
@@ -66,6 +72,38 @@ class _Ctx:
             self._mclash[key] = v
         return self._mclash[key]
 
+    def on_tr(self, mt: Meeting):
+        """1 when the meeting is placed on T/R days only (0 = MWF-type days): an int or a BoolVar."""
+        if mt.id not in self._on_tr:
+            tr = [self.x[mt.id][i] for i, o in enumerate(mt.options) if set(o.days) <= set("TR")]
+            if not tr:
+                self._on_tr[mt.id] = 0
+            elif len(tr) == len(mt.options):
+                self._on_tr[mt.id] = 1
+            else:
+                f = self.model.NewBoolVar(f"{mt.id} on TR")
+                self.model.Add(f == sum(tr))
+                self._on_tr[mt.id] = f
+        return self._on_tr[mt.id]
+
+    def overlap_clash(self, a: Section, b: Section):
+        """Like clash(), but meetings of fixed-slot labs are left out (their overlaps are accepted).
+        None when nothing else could overlap."""
+        key = tuple(sorted((a.id, b.id)))
+        if key not in self._oclash:
+            parts = [self.meeting_clash(ma, mb) for ma in self.mtgs[a.id] for mb in self.mtgs[b.id]
+                     if ma.id != mb.id and not ma.fixed and not mb.fixed]
+            if len(parts) == len([1 for ma in self.mtgs[a.id] for mb in self.mtgs[b.id] if ma.id != mb.id]):
+                self._oclash[key] = self.clash(a, b)
+            elif not parts:
+                self._oclash[key] = None
+            else:
+                v = self.model.NewBoolVar(f"overlap {key}")
+                for part in parts:
+                    self.model.AddImplication(part, v)
+                self._oclash[key] = v
+        return self._oclash[key]
+
     def clash(self, a: Section, b: Section) -> cp_model.IntVar:
         """Boolean that is forced to 1 whenever ANY meeting of section a overlaps any meeting of b."""
         key = tuple(sorted((a.id, b.id)))
@@ -89,7 +127,50 @@ def _never_together(ctx: _Ctx, a: Meeting, b: Meeting) -> None:
                 ctx.model.AddBoolOr([ctx.x[a.id][i].Not(), ctx.x[b.id][j].Not()])
 
 
-def _build(term: Term, constraints: list[dict], optimize: bool) -> _Ctx:
+def _e_classrooms(ctx: _Ctx) -> None:
+    """Built-in, hard: a course with k e-classrooms has k of its labs in one (the solver picks which), and
+    at most E_ROOMS e-classroom labs run at the same time across all courses."""
+    term, m = ctx.term, ctx.model
+    ctx.e_lab: dict[str, object] = {}
+    used: list[tuple[Meeting, int, object]] = []  # (lab, option, "this lab is an e-classroom AND at option")
+    for cid, c in term.courses.items():
+        labs = [mt for mt in term.meetings if mt.course == cid and mt.component == "lab"]
+        k = min(int(c.get("e_classrooms") or 0), len(labs))
+        if not k:
+            continue
+        for mt in labs:
+            ctx.e_lab[mt.id] = m.NewBoolVar(f"{mt.id} in an e-classroom")
+        m.Add(sum(ctx.e_lab[mt.id] for mt in labs) == k)
+        for mt in labs:
+            for i in range(len(mt.options)):
+                y = m.NewBoolVar(f"{mt.id} e-classroom @ {i}")
+                m.AddBoolAnd([ctx.e_lab[mt.id], ctx.x[mt.id][i]]).OnlyEnforceIf(y)
+                m.AddBoolOr([ctx.e_lab[mt.id].Not(), ctx.x[mt.id][i].Not(), y])
+                used.append((mt, i, y))
+    points = {(d, mt.options[i].start) for mt, i, _ in used for d in mt.options[i].days}
+    for d, t in sorted(points):
+        here = [y for mt, i, y in used if d in mt.options[i].days and mt.options[i].start <= t < mt.options[i].end]
+        if len(here) > E_ROOMS:
+            m.Add(sum(here) <= E_ROOMS)
+
+
+# Goal order per solve mode, LOWEST first. Every level outranks everything below it (strict weights).
+_LOWER = ["gap", "balance", "same_time", "days", "mixed_days", "mwf_tr", "dept_soft"]
+ORDER = {
+    # B "Students + professors": overlaps > full-timers first > professor preferences > department soft rules >
+    # MWF/TR balance > professor day pattern > day spread > same-time spread > balance between teachers.
+    "students_profs": _LOWER + ["preference", "fulltime", "overlap"],
+    # A "Students first", pass 1: professor preferences left out.
+    "students": _LOWER + ["fulltime", "overlap"],
+    # A, pass 2: the overlap total is fixed at pass 1's; preferences only use the freedom left (lowest level).
+    "students_pass2": ["preference"] + _LOWER + ["fulltime", "overlap"],
+}
+ORDER["weights"] = ORDER["students_profs"]
+MODES = ("students", "students_profs", "weights")
+
+
+def _build(term: Term, constraints: list[dict], optimize: bool, mode: str = "students_profs",
+           overlap_cap: int | None = None, hint: dict | None = None, count_cap: int | None = None) -> _Ctx:
     constraints = canonical(constraints, term)  # cross-listed codes -> their course
     ctx = _Ctx(term, constraints)
     m = ctx.model
@@ -114,6 +195,8 @@ def _build(term: Term, constraints: list[dict], optimize: bool) -> _Ctx:
     for a, b in sorted(pairs):
         _never_together(ctx, term.meeting(a), term.meeting(b))
 
+    _e_classrooms(ctx)
+
     for con in constraints:
         if con["type"] in TIME_FILTERS:
             apply_time_filter(ctx, con)
@@ -121,34 +204,130 @@ def _build(term: Term, constraints: list[dict], optimize: bool) -> _Ctx:
             GROUPS[con["type"]](ctx, con)
 
     if optimize:
-        # Soft preferences first, then spread the main meetings of one course over different times.
+        # 1. same-time spread: the main meetings of one course at different times.
         mains = [mt for mt in term.meetings if mt.main]
         spread = [ctx.meeting_clash(a, b) for a, b in combinations(mains, 2) if a.course == b.course]
-        # Weak tie-breaker: inside a course, keep the gap between the biggest and smallest share small, so the
-        # split is balanced and nobody in the pool is left with nothing when there are enough units.
-        balance = []
+        # 2. day spread: each course's labs / recitations evenly over the days they may use (max - min per day).
+        days, day_max = [], 0
+        parts: dict[tuple[str, str], list[Meeting]] = {}
+        for mt in term.meetings:
+            if mt.component in ("lab", "recitation"):
+                parts.setdefault((mt.course, mt.name), []).append(mt)
+        for (course, name), mts in sorted(parts.items()):
+            allowed = sorted({d for mt in mts for o in mt.options for d in o.days})
+            if len(mts) < 2 or len(allowed) < 2:
+                continue
+            top = m.NewIntVar(0, len(mts), f"busiest day {course} {name}")
+            bottom = m.NewIntVar(0, len(mts), f"quietest day {course} {name}")
+            for d in allowed:
+                n = sum(ctx.x[mt.id][i] for mt in mts for i, o in enumerate(mt.options) if d in o.days)
+                m.Add(n <= top)
+                m.Add(n >= bottom)
+            days.append(top - bottom)
+            day_max += len(mts)
+        # 3. balance: nobody teaches more sections of a course than their soft cap (last year + 1, editable);
+        #    tie-breaker below everything: the gap between the biggest and smallest share inside a course.
+        over, gap = [], []
+        bal_max = 0
         for course in sorted({mt.course for mt in term.meetings if mt.id in ctx.a}):
             units = [mt for mt in term.meetings if mt.course == course and mt.id in ctx.a]
             people = sorted({p for mt in units for p in ctx.a[mt.id]})
             total = sum(len(mt.sections) for mt in units)
+            bal_max += total
+            caps = teach_caps({**term.courses.get(course, {}), "pool": people})
             top = m.NewIntVar(0, total, f"largest share {course}")
             bottom = m.NewIntVar(0, total, f"smallest share {course}")
             for p in people:
                 share = sum(len(mt.sections) * ctx.a[mt.id][p] for mt in units if p in ctx.a[mt.id])
                 m.Add(share <= top)
                 m.Add(share >= bottom)
-            balance.append(top - bottom)
-        # Strict order in ONE objective: preferences > cohort overlaps > spread > balance. Each level's
-        # unit weight is one more than the largest possible total of all levels below it (from the data).
-        bal_max = sum(sum(len(mt.sections) for mt in term.meetings if mt.course == c and mt.id in ctx.a)
-                      for c in {mt.course for mt in term.meetings if mt.id in ctx.a})
-        w_spread = bal_max + 1
-        w_over = w_spread * len(spread) + bal_max + 1
-        w_pref = w_over * sum(w for w, _, _ in ctx.overlaps) + w_spread * len(spread) + bal_max + 1
-        ctx.level_weights = {"preference": w_pref, "overlap": w_over, "spread": w_spread, "balance": 1}
-        m.Minimize(w_pref * sum(w * v for w, v, _ in ctx.penalties)
-                   + w_over * sum(w * v for w, v, _ in ctx.overlaps)
-                   + w_spread * sum(spread) + sum(balance))
+                ex = m.NewIntVar(0, total, f"{p} over cap in {course}")
+                m.Add(ex >= share - caps[p])
+                over.append(ex)
+            gap.append(top - bottom)
+            # Hint (not a rule): a starting split that respects the caps, so the search begins balanced.
+            if hint:
+                continue
+            given = dict.fromkeys(people, 0)
+            for mt in sorted(units, key=lambda u: -len(u.sections)):
+                who = max(ctx.a[mt.id], key=lambda p: (caps[p] - given[p], -given[p]))
+                given[who] += len(mt.sections)
+                for p, v in ctx.a[mt.id].items():
+                    m.AddHint(v, p == who)
+        # 4. professor day pattern: each professor's lectures all on MWF or all on TR, not mixed (soft only;
+        #    a card rule such as "TR only" is a hard rule or a preference, both above this level).
+        mixed = []
+        lect: dict[str, list[tuple[Meeting, object]]] = {}
+        for mt in term.meetings:
+            if mt.component == "lecture":
+                for who, lit in ctx.teachers(mt):
+                    if who:
+                        lect.setdefault(who, []).append((mt, lit))
+        for who, mts in sorted(lect.items()):
+            if len(mts) < 2:
+                continue
+            use_tr, use_mwf = m.NewBoolVar(f"{who} lectures on TR"), m.NewBoolVar(f"{who} lectures on MWF")
+            for mt, lit in mts:
+                f = ctx.on_tr(mt)
+                if lit is True:
+                    m.Add(use_tr >= f)
+                    m.Add(use_mwf >= 1 - f)
+                else:  # only if the solver gives this lecture to this person
+                    m.Add(use_tr >= f + lit - 1)
+                    m.Add(use_mwf >= lit - f)
+            mx = m.NewBoolVar(f"{who} mixes MWF and TR")
+            m.Add(mx >= use_tr + use_mwf - 1)
+            mixed.append((who, mx))
+        # Soft rules about one professor are "professor preferences"; the other soft rules are the department's.
+        prof = {c["id"] for c in constraints if "instructor_id" in c.get("params", {})}
+        pref = [(w, v) for w, v, cid in ctx.penalties if cid in prof]
+        dept = [(w, v) for w, v, cid in ctx.penalties if cid not in prof]
+        levels = {"gap": (sum(gap), bal_max), "balance": (sum(over), bal_max),
+                  "same_time": (sum(spread), len(spread)), "days": (sum(days), day_max),
+                  "mixed_days": (sum(v for _, v in mixed), len(mixed)),
+                  "mwf_tr": (sum(v for _, v in ctx.day_balance), sum(n for n, _ in ctx.day_balance)),
+                  "dept_soft": (sum(w * v for w, v in dept), sum(w for w, _ in dept)),
+                  "preference": (sum(w * v for w, v in pref), sum(w for w, _ in pref)),
+                  "fulltime": (sum(v for _, _, v in ctx.fulltime), sum(t for _, t, _ in ctx.fulltime)),
+                  "overlap": (sum(w * v for w, v, _ in ctx.overlaps), sum(w for w, _, _ in ctx.overlaps))}
+        # Strict order in ONE objective: each level's unit weight is one more than the largest possible total
+        # of everything below it (bounds from the data). Empty levels are skipped so the weights stay small.
+        # The lower goals share ONE level with weights doubling in their order (strictly ordered weights for all
+        # ten levels overflow 64-bit integers on a real term).
+        low = [k for k in ORDER[mode] if k in _LOWER[:-2] and levels[k][1]]
+        if low:
+            lw = {k: 2 ** i for i, k in enumerate(low)}
+            levels["lower"] = (sum(lw[k] * levels[k][0] for k in low), sum(lw[k] * levels[k][1] for k in low))
+        weights, under, terms = {}, 0, []
+        seq = [("lower" if k == _LOWER[0] else k) for k in ORDER[mode] if k == _LOWER[0] or k not in _LOWER[:-2]]
+        for name in seq:  # "lower" takes the place of the lowest goal (pass 2 keeps preferences under it)
+            if name not in levels:
+                continue
+            expr, bound = levels[name]
+            if not bound:
+                continue
+            weights[name] = under + 1
+            terms.append(weights[name] * expr)  # no "+=": it can grow a level's own expression in place
+            under += weights[name] * bound
+        obj = sum(terms)
+        ctx.level_weights = weights
+        ctx.level_exprs = {k: e for k, (e, b) in levels.items() if b and k != "lower"}
+        if overlap_cap is not None and "overlap" in ctx.level_exprs:
+            m.Add(ctx.level_exprs["overlap"] <= overlap_cap)
+        if count_cap is not None and ctx.overlap_count:  # hard: never more overlaps (as counted per cohort)
+            m.Add(sum(n * v for n, v in ctx.overlap_count) <= count_cap)
+        ctx.cap_excess, ctx.day_gaps, ctx.mixed = over, days, mixed
+        m.Minimize(obj)
+    if hint:
+        for mid, vs in ctx.x.items():
+            for i, v in enumerate(vs):
+                m.AddHint(v, hint["x"].get(mid) == i)
+        for mid, d in ctx.a.items():
+            for p, v in d.items():
+                m.AddHint(v, hint["a"].get(mid) == p)
+        for mid, v in ctx.e_lab.items():
+            if mid in hint.get("e", {}):
+                m.AddHint(v, hint["e"][mid])
     m.AddAssumptions(list(ctx.switch.values()))
     return ctx
 
@@ -181,10 +360,29 @@ def minimal_conflict(term: Term, constraints: list[dict], time_limit: float = 20
     return keep
 
 
-def solve(term_source, constraints: list[dict], time_limit: float = 60, seed: int = 1) -> dict:
+def _picked(ctx: _Ctx, solver) -> dict:
+    """The solution as a hint for another pass: chosen option per meeting, chosen teacher per unit."""
+    return {"x": {mid: next(i for i, v in enumerate(vs) if solver.BooleanValue(v)) for mid, vs in ctx.x.items()},
+            "a": {mid: next(p for p, v in d.items() if solver.BooleanValue(v)) for mid, d in ctx.a.items()},
+            "e": {mid: solver.BooleanValue(v) for mid, v in ctx.e_lab.items()}}
+
+
+def _count(ctx: _Ctx, solver) -> int | None:
+    return sum(n * int(solver.BooleanValue(v)) for n, v in ctx.overlap_count) if ctx.overlap_count else None
+
+
+def solve(term_source, constraints: list[dict], time_limit: float = 60, seed: int = 1,
+          mode: str = "students_profs", start: dict | None = None, pass1_share: float = 0.7) -> dict:
+    """mode "students_profs" (B): one pass, preferences ranked below overlaps and full-timers first.
+    mode "students" (A): pass 1 without professor preferences (half the time), then pass 2 keeps pass 1's
+    overlap total and uses the remaining freedom for preferences (the rest of the time).
+    start: another result's "_start" ({"hint", "overlap"}), e.g. B's in Compare: A's pass 1 begins from it and
+    may not have more overlaps than it, so A is never worse than B on overlaps."""
     t0 = time.perf_counter()
     raw = term_source if isinstance(term_source, dict) else load_term(term_source).raw
     errors = check_term(raw) + check_constraints(constraints, raw)
+    if mode not in MODES:
+        errors.append(f"unknown solve mode {mode!r} (known: {', '.join(MODES)})")
     if errors:
         return {"status": "INVALID_INPUT", "errors": errors}
 
@@ -192,16 +390,41 @@ def solve(term_source, constraints: list[dict], time_limit: float = 60, seed: in
     unsupported = [c for c in constraints if c["type"] == "unsupported"]
     active = [c for c in constraints if c["type"] != "unsupported"]
 
-    ctx = _build(term, active, optimize=True)
-    solver, st = _run(ctx, time_limit, seed)
+    passes = []
+    if mode == "students":
+        ctx = _build(term, active, optimize=True, mode="students", hint=(start or {}).get("hint"),
+                     overlap_cap=(start or {}).get("overlap"), count_cap=(start or {}).get("overlap_count"))
+        solver, st = _run(ctx, time_limit * pass1_share, seed)
+        passes.append({"pass": 1, "goal": "fewest overlaps, preferences left out", "seconds": round(solver.WallTime(), 2),
+                       "status": solver.StatusName(st), "started_from": "B's timetable" if start else None,
+                       "overlap": int(solver.Value(ctx.level_exprs["overlap"]))
+                       if st in (cp_model.OPTIMAL, cp_model.FEASIBLE) and "overlap" in ctx.level_exprs else None})
+        if st in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+            cap = int(solver.Value(ctx.level_exprs["overlap"])) if "overlap" in ctx.level_exprs else None
+            ctx2 = _build(term, active, optimize=True, mode="students_pass2", overlap_cap=cap, hint=_picked(ctx, solver),
+                          count_cap=_count(ctx, solver))
+            solver2, st2 = _run(ctx2, time_limit * (1 - pass1_share), seed)
+            passes.append({"pass": 2, "goal": "preferences, overlap total kept at pass 1's", "overlap_cap": cap,
+                           "seconds": round(solver2.WallTime(), 2), "status": solver2.StatusName(st2)})
+            if st2 in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+                ctx, solver, st = ctx2, solver2, (cp_model.OPTIMAL if st == cp_model.OPTIMAL and st2 == cp_model.OPTIMAL
+                                                  else cp_model.FEASIBLE)
+            else:
+                st = cp_model.FEASIBLE  # pass 2 found nothing in time: keep pass 1's timetable
+    else:
+        ctx = _build(term, active, optimize=True, mode=mode)
+        solver, st = _run(ctx, time_limit, seed)
+    seconds = round(sum(p["seconds"] for p in passes) if passes else solver.WallTime(), 2)
     out: dict = {
-        "term": term.name,
+        "term": term.name, "solve_mode": mode,
         "stats": {"sections": len(term.sections), "meetings": len(term.meetings), "constraints": len(active),
                   "variables": len(ctx.model.Proto().variables),
                   "cp_sat_rules": len(ctx.model.Proto().constraints),
-                  "solve_seconds": round(solver.WallTime(), 2), "seed": seed},
+                  "solve_seconds": seconds, "seed": seed},
         "unsupported": [{"id": c["id"], "source": c.get("source")} for c in unsupported],
     }
+    if passes:
+        out["passes"] = passes
 
     if st in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         tt, who = {}, {}
@@ -217,7 +440,9 @@ def solve(term_source, constraints: list[dict], time_limit: float = 60, seed: in
                              "also": term.courses[mt.course].get("also", []), "component": mt.component,
                              "part": mt.name, "instructor": who[mt.id], "no_teacher": mt.needs_teacher,
                              "chosen": mt.id in ctx.a or bool(mt.follows), "time": tt[mt.id].label(),
-                             "days": tt[mt.id].days, "start": tt[mt.id].start, "end": tt[mt.id].end}
+                             "days": tt[mt.id].days, "start": tt[mt.id].start, "end": tt[mt.id].end,
+                             "e_classroom": mt.id in ctx.e_lab and solver.BooleanValue(ctx.e_lab[mt.id]),
+                             "fixed": mt.fixed}
                             for mt in term.meetings]
         unmet = {}
         for w, v, cid in ctx.penalties:
@@ -227,6 +452,19 @@ def solve(term_source, constraints: list[dict], time_limit: float = 60, seed: in
         if ctx.overlaps:
             hit = [(w, v) for w, v, _ in ctx.overlaps if solver.BooleanValue(v)]
             out["cohort_overlap"] = {"pairs": len(hit), "cost": round(sum(w for w, _ in hit) / 10, 1)}
+        if ctx.fulltime:
+            out["fulltime_short"] = {who_: int(solver.Value(v)) for who_, _, v in ctx.fulltime if solver.Value(v)}
+        if ctx.day_balance:
+            out["mwf_tr_excess"] = sum(int(solver.Value(v)) for _, v in ctx.day_balance)
+        if getattr(ctx, "level_exprs", None):
+            out["goals"] = {k: int(solver.Value(e)) for k, e in ctx.level_exprs.items()}
+        # a starting point for another solve (Compare: B -> A); in memory only, never stored
+        out["_start"] = {"hint": _picked(ctx, solver), "overlap": (out.get("goals") or {}).get("overlap"),
+                         "overlap_count": _count(ctx, solver)}
+        if getattr(ctx, "cap_excess", None) is not None:
+            out["over_cap"] = sum(solver.Value(v) for v in ctx.cap_excess)  # sections above someone's soft cap
+            out["day_gap"] = sum(solver.Value(v) for v in ctx.day_gaps)    # sum of (busiest - quietest day)
+            out["mixed_days"] = sorted(w for w, v in ctx.mixed if solver.Value(v))  # lectures on MWF and TR
         out["check"] = checker.check(term, active, tt, who)
     elif st == cp_model.INFEASIBLE:
         out["status"] = "NO_SOLUTION"
@@ -253,7 +491,8 @@ def _as_hard(c: dict) -> dict:
 
 
 def solve_preferences_first(term_source, constraints: list[dict], relaxed: list[str] = (),
-                            time_limit: float = 60, seed: int = 1, max_clashes: int = 5) -> dict:
+                            time_limit: float = 60, seed: int = 1, max_clashes: int = 5,
+                            mode: str = "students_profs", professors_only: bool = False) -> dict:
     """Try to meet EVERY preference. Only if that is impossible, say which preferences clash.
 
     1. Every soft constraint (preference) is treated as a hard rule, except the ids in
@@ -273,9 +512,10 @@ def solve_preferences_first(term_source, constraints: list[dict], relaxed: list[
         return {"status": "INVALID_INPUT", "errors": errors}
 
     prefs = [c for c in constraints if c["type"] not in ("unsupported", "cohort_overlap") and not c.get("hard", True)
-             and c["id"] not in relaxed]
+             and c["id"] not in relaxed and (not professors_only or "instructor_id" in c.get("params", {}))]
     hardened = [_as_hard(c) if c in prefs else c for c in constraints]
-    res = solve(raw, hardened, time_limit, seed)
+    res = solve(raw, hardened, time_limit, seed, mode=mode)
+    res.pop("_start", None)
     res["mode"] = "preferences_first"
     res["preferences_tried_as_hard"] = [c["id"] for c in prefs]
     res["relaxed"] = list(relaxed)

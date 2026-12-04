@@ -4,6 +4,7 @@ import {
   comps, groupSizes, groupsText, makeGroups, newCourse, parseGroups, partName, partSentence, renameCourse,
   setSectionCount, slotLabel, structure, taughtBy, taughtPart, type Component,
 } from '../offering'
+import { DraftSync } from '../draft'
 import { useChange, useConfirm, useDebounced } from '../state'
 import { UploadButton } from './Upload'
 
@@ -21,16 +22,17 @@ export function OfferingPanel({ ws }: { ws: Workspace }) {
   const [showSlots, setShowSlots] = useState(false)
   const [showReport, setShowReport] = useState(false)
   const [filter, setFilter] = useState('')
-  const pending = useRef(false)
+  const sync = useRef(new DraftSync<string>('')).current  // edits vs saves: an older answer never wins
+  const focused = useRef(false)
 
   const server = JSON.stringify(pick(ws))
-  useEffect(() => { if (!pending.current) setDraft(JSON.parse(server)) }, [server])
+  useEffect(() => { sync.focused = focused.current; if (sync.server(server)) setDraft(JSON.parse(server)) }, [server, sync])
 
-  const save = useDebounced((d: Draft) => {
-    change.mutate(() => api.PUT('/api/offering', { body: { ...d, instructors: ws.instructors } }),
-      { onSettled: () => { pending.current = false } })
+  const save = useDebounced((p: { d: Draft; seq: number }) => {
+    change.mutate(() => api.PUT('/api/offering', { body: { ...p.d, instructors: ws.instructors } }),
+      { onSettled: () => sync.saved(p.seq) })
   })
-  const update = (d: Draft) => { pending.current = true; setDraft(d); save(d) }
+  const update = (d: Draft) => { setDraft(d); save({ d, seq: sync.edit(JSON.stringify(d)) }) }
   const setCourse = (i: number, c: Course) => update({ ...draft, courses: draft.courses.map((x, j) => (j === i ? c : x)) })
   const removeCourse = async (i: number) => {
     const c = draft.courses[i]
@@ -75,7 +77,8 @@ export function OfferingPanel({ ws }: { ws: Workspace }) {
       <div className="flex items-center gap-2 border-b border-line px-3 py-2">
         <label className="text-muted" htmlFor="term">Term</label>
         <input id="term" className="field flex-1" placeholder="e.g. Fall 2027-28" value={draft.term_name}
-          onChange={(e) => update({ ...draft, term_name: e.target.value })} />
+          onChange={(e) => update({ ...draft, term_name: e.target.value })}
+          onFocus={() => { focused.current = true }} onBlur={() => { focused.current = false }} />
         {draft.courses.length > 8 && <input className="field w-40" placeholder="Find a course or person…" value={filter} onChange={(e) => setFilter(e.target.value)} />}
       </div>
       {showSlots && <SlotEditor kinds={draft.slot_kinds} onChange={(slot_kinds) => update({ ...draft, slot_kinds })} />}
@@ -171,6 +174,10 @@ function CourseRow(p: {
             <span key={n} className="inline-flex items-center gap-1 rounded-[2px] border border-line bg-white px-1.5">
               <span className="text-ink">{n}</span>
               {hint[n] != null && <span className="text-[10px] text-[#999]" title="last year's sections (a hint, not a rule)">· last year {hint[n]}</span>}
+              <span className="text-[10px] text-[#999]" title="soft cap: most sections of this course for this person (default last year + 1)">· cap</span>
+              <input type="number" min={0} className="h-5 w-9 border border-line px-0.5 text-[10px]" key={`${n}${c.caps?.[n] ?? ''}`}
+                defaultValue={c.caps?.[n] ?? (hint[n] ?? 0) + 1} aria-label={`Most sections of ${c.id} for ${n}`}
+                onBlur={(e) => { const v = Number(e.target.value); const caps = { ...(c.caps ?? {}) }; if (v === (hint[n] ?? 0) + 1) delete caps[n]; else caps[n] = v; p.onChange({ ...c, caps }) }} />
               <button className="btn-link text-brand" aria-label={`${n} can no longer teach ${c.id}`} onClick={() => p.onChange({ ...c, pool: pool.filter((x) => x !== n) })}>✕</button>
             </span>
           ))}
@@ -178,6 +185,7 @@ function CourseRow(p: {
             aria-label={`Add someone who can teach ${c.id}`}
             onChange={(e) => setAdd(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') addName(add) }} onBlur={() => setTimeout(() => setAdd(''), 150)} />
         </div>
+        {c.cap_note && <div className="text-[11px] text-[#b35c00]">{c.cap_note}</div>}
         {nobody && <div className="text-[11px] text-[#b35c00]">Nobody can teach this course yet: it will be scheduled without a teacher.</div>}
         {fixed.length > 0 && <div className="text-[11px] text-muted">fixed: {Object.entries(fixed.reduce<Record<string, number>>((a, s) => { a[s.instructor!] = (a[s.instructor!] ?? 0) + 1; return a }, {})).map(([n, k]) => `${n} ${k}`).join(' · ')} (Advanced)</div>}
         {suggestions.length > 0 && (
@@ -307,6 +315,22 @@ function PartEditor({ c, p, parts, kinds, onChange, onRemove }: {
         ))}
       </div>
       <Help>Tick every pattern this part may use; the solver picks one for each {unit}.</Help>
+      <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
+        <span className="text-muted">Start times</span>
+        {p.starts ? (
+          <>
+            <input className="field h-6 w-48" key={p.starts.join(' ')} defaultValue={p.starts.join(' ')} aria-label={`Allowed start times of ${p.name}`}
+              onBlur={(e) => { const v = e.target.value.split(/[\s,]+/).filter(Boolean); onChange({ ...p, starts: v.length ? v : null }) }} />
+            <button className="btn-link" onClick={() => onChange({ ...p, starts: null })}>use the full grid</button>
+          </>
+        ) : (
+          <>
+            <span>full grid</span>
+            {p.last_starts?.length ? <button className="btn-link" onClick={() => onChange({ ...p, starts: p.last_starts })}>use last year's ({p.last_starts.join(', ')})</button> : null}
+          </>
+        )}
+        {p.starts && p.last_starts && <span className="text-[#999]">last year {p.last_starts.join(', ')}</span>}
+      </div>
       {c.sections.length > 1 && (
         <div className="mt-2">
           <div className="text-[11px] text-muted">Sections</div>

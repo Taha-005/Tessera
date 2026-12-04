@@ -467,6 +467,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cards/{name}/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer
+         * @description The department answers one of the agent's questions: saved on the card next to the question, then the card
+         *     is read again with the notes + answers; the fields come back "from notes" for approval as usual.
+         */
+        post: operations["answer_api_cards__name__answer_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/cards/{name}/read": {
         parameters: {
             query?: never;
@@ -616,6 +637,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/planning/part": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set Part
+         * @description Tick / untick "Add lab" or "Add recitation" on a course: changes its format.
+         */
+        post: operations["set_part_api_planning_part_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/planning/cohort-rules": {
         parameters: {
             query?: never;
@@ -656,6 +697,134 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assistant/tools": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Tools
+         * @description The one list of actions the assistant can take.
+         */
+        get: operations["tools_api_assistant_tools_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assistant/chat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Chat */
+        post: operations["chat_api_assistant_chat_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assistant/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Apply */
+        post: operations["apply_api_assistant_apply_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assistant/dismiss/{message_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Dismiss */
+        post: operations["dismiss_api_assistant_dismiss__message_id__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assistant/clear": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Clear
+         * @description A new chat. The log of applied changes stays.
+         */
+        post: operations["clear_api_assistant_clear_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assistant/draft/use": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Use Draft
+         * @description A person chose the assistant's draft timetable: it becomes the timetable.
+         */
+        post: operations["use_draft_api_assistant_draft_use_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assistant/draft/discard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Discard Draft */
+        post: operations["discard_draft_api_assistant_draft_discard_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -667,16 +836,6 @@ export interface components {
             /** Title */
             title?: string | null;
         };
-        /** AnswerIn */
-        AnswerIn: {
-            /** Answer */
-            answer: string;
-        };
-        /** ApplyIn */
-        ApplyIn: {
-            /** Course Ids */
-            course_ids?: string[] | null;
-        };
         /** CardIn */
         CardIn: {
             /** Notes */
@@ -687,6 +846,17 @@ export interface components {
             } | null;
             /** Can Teach */
             can_teach?: string[] | null;
+            /** Rank */
+            rank?: string | null;
+            /** Employment */
+            employment?: ("Full-time" | "Part-time" | "") | null;
+        };
+        /** ChatIn */
+        ChatIn: {
+            /** Text */
+            text: string;
+            /** Focus */
+            focus?: string | null;
         };
         /** Check */
         Check: {
@@ -715,6 +885,10 @@ export interface components {
             teacher: "section" | "ta";
             /** Groups */
             groups?: string[][] | null;
+            /** Starts */
+            starts?: string[] | null;
+            /** Last Starts */
+            last_starts?: string[] | null;
         };
         /**
          * Course
@@ -739,6 +913,14 @@ export interface components {
             last_year?: {
                 [key: string]: number;
             } | null;
+            /** Caps */
+            caps?: {
+                [key: string]: number;
+            } | null;
+            /** E Classrooms */
+            e_classrooms?: number | null;
+            /** Cap Note */
+            cap_note?: string | null;
             /** Seats */
             seats?: {
                 [key: string]: number;
@@ -888,6 +1070,15 @@ export interface components {
             /** Instructors */
             instructors?: string[];
         };
+        /** PartIn */
+        PartIn: {
+            /** Course Id */
+            course_id: string;
+            /** Kind */
+            kind: string;
+            /** On */
+            on: boolean;
+        };
         /** PasteIn */
         PasteIn: {
             /** Text */
@@ -926,6 +1117,8 @@ export interface components {
             sections: number;
             /** Rank */
             rank?: string | null;
+            /** Employment */
+            employment?: string | null;
         };
         /** Question */
         Question: {
@@ -1051,6 +1244,8 @@ export interface components {
             card?: string | null;
             /** Card Field */
             card_field?: string | null;
+            /** Scope */
+            scope?: ("term" | "permanent") | null;
             /** Text */
             text: string;
             /** Problems */
@@ -1073,6 +1268,8 @@ export interface components {
             };
             /** Source */
             source?: string | null;
+            /** Scope */
+            scope?: ("term" | "permanent") | null;
         };
         /** RuleRef */
         RuleRef: {
@@ -1165,6 +1362,11 @@ export interface components {
              * @default false
              */
             no_teacher: boolean;
+            /**
+             * E Classroom
+             * @default false
+             */
+            e_classroom: boolean;
             /**
              * Chosen
              * @default false
@@ -1296,8 +1498,37 @@ export interface components {
             cohort_report?: {
                 [key: string]: unknown;
             }[];
+            /** Assistant */
+            assistant?: {
+                [key: string]: unknown;
+            };
+            draft_result?: components["schemas"]["Result"] | null;
             /** Saved At */
             saved_at: string | null;
+        };
+        /** ApplyIn */
+        api__assistant__ApplyIn: {
+            /** Message Id */
+            message_id: string;
+            /** Change Ids */
+            change_ids: string[];
+        };
+        /** AnswerIn */
+        api__cards__AnswerIn: {
+            /** Question */
+            question: string;
+            /** Answer */
+            answer: string;
+        };
+        /** AnswerIn */
+        api__models__AnswerIn: {
+            /** Answer */
+            answer: string;
+        };
+        /** ApplyIn */
+        api__planning__ApplyIn: {
+            /** Course Ids */
+            course_ids?: string[] | null;
         };
     };
     responses: never;
@@ -1694,7 +1925,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["AnswerIn"];
+                "application/json": components["schemas"]["api__models__AnswerIn"];
             };
         };
         responses: {
@@ -2097,6 +2328,41 @@ export interface operations {
             };
         };
     };
+    answer_api_cards__name__answer_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["api__cards__AnswerIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workspace"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     read_one_api_cards__name__read_post: {
         parameters: {
             query?: never;
@@ -2291,7 +2557,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ApplyIn"];
+                "application/json": components["schemas"]["api__planning__ApplyIn"];
             };
         };
         responses: {
@@ -2325,6 +2591,39 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["AddCourseIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workspace"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_part_api_planning_part_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PartIn"];
             };
         };
         responses: {
@@ -2398,6 +2697,185 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    tools_api_assistant_tools_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    }[];
+                };
+            };
+        };
+    };
+    chat_api_assistant_chat_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChatIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workspace"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    apply_api_assistant_apply_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["api__assistant__ApplyIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workspace"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dismiss_api_assistant_dismiss__message_id__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                message_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workspace"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    clear_api_assistant_clear_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workspace"];
+                };
+            };
+        };
+    };
+    use_draft_api_assistant_draft_use_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workspace"];
+                };
+            };
+        };
+    };
+    discard_draft_api_assistant_draft_discard_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workspace"];
                 };
             };
         };

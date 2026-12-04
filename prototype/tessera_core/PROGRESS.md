@@ -3,7 +3,7 @@
 Local commits only since the last push; `data/real/`, `workspace*.json` and `.env` are never committed.
 Dev servers (.claude/launch.json): `backend` (Fall, workspace.json) or `backend-spring` (workspace_spring.json) on
 port 8000, Vite on 5173. How to run on Windows/Mac: README "Run".
-Tests: `.venv\Scripts\python -m pytest -q tests` (177 pass, fake LLM). Real scale test: `scripts/real_term.py fall|spring --pools --groups data/real/no_clash_groups.csv`.
+Tests: `.venv\Scripts\python -m pytest -q tests` (215 pass, fake LLM; frontend `npm test` 4 pass). Real scale test: `scripts/real_term.py fall|spring --pools --groups data/real/no_clash_groups.csv`.
 
 ## Done
 - **Release 1** (SPEC.md): UI, agent flow, conflict panel with proven fixes, exports.
@@ -75,18 +75,70 @@ Tests: `.venv\Scripts\python -m pytest -q tests` (177 pass, fake LLM). Real scal
 - **Agent vocabulary**: teach_count, max_load, instructor_blocked, fixed_section; KNOWN lists section ids.
 - **README Run** for Windows and Mac + `requirements.txt`.
 
+- **210 fixes** (2026-12-03): the importer now calls a single-day 1h45 session starting 17:00+ a recitation
+  (EECE 210 and 290; 230/231 at 14:00 stay labs). Approved rule for 210: recitation earliest 17:00 (history +
+  interview). A shared lecture never keeps one section alone: like past terms (Fall 230: 2,2,2,2,3) the last
+  group takes it, so 210 at 17 sections has 8 lectures (2 x 7 + 3) and shows the overflow warning.
+- **Realistic Spring** (2026-12-03): labs/recitations default to last year's start times per course part
+  (editable, "use the full grid"); soft day spread for labs/recitations; soft teaching caps = last year + 1
+  (editable; a note when the pool's caps don't cover the sections); a cap-respecting teacher hint.
+- **Professor day pattern** (soft): each professor's lectures all on MWF or all on TR. Spring: 15 mixed ->
+  0 at 120 s (5 left at 60 s, where balance and overlaps are not fully reached either).
+  Objective order: hard > preferences > balance > cohort overlaps > day pattern > day spread > same-time spread.
+- **Auto-saved text boxes** keep a local draft (src/draft.ts, `npm test`): a save's answer never
+  overwrites newer typing (notes, cards, term name, paste box).
+- **Unified assistant** (side panel, every tab; from a card it is focused on that person). One tool list
+  (`api/tools.py`, 31 tools: read / edit / run) over the existing API logic. Reads answer at once; edits are
+  proposals with before/after, ticks and all-or-nothing Apply (dependencies found by dry runs); solve makes
+  a draft only (Use / Discard on the Timetable tab). Chat + applied-change log saved per term; last 6 turns
+  sent; names hidden. Real-LLM trial (`scripts/assistant_trial.py`, 10 requests): about $0.015 per request.
+
+- **Department feedback** (2026-12-03):
+  - **Take rates:** off (`TAKE_RATES = False`; the column is hidden, the code and tests are kept).
+  - **EECE 210:** each section has its own lecture and recitation, 36 seats each (importer `OWN_PARTS`). 230 and 330 keep their shared lectures.
+  - **Seats table:**
+    - "Add lab / recitation / e-classroom" ticks change the course's format.
+    - Max room capacity is shown under each part; the section seats box is gone.
+    - New columns: "Needed number of sections", Override button, "After override", Edits (from the term history; "history comes with the database" when empty).
+    - A Summary dialog per course.
+  - **E-classrooms:**
+    - An e-classroom lab holds 40 students, a normal lab 18. A course can put 0–2 of its labs in one.
+    - Labs needed: normal labs × 18 + e-classroom labs × 40 ≥ students. Lectures follow their labs.
+    - The solver picks which labs go in an e-classroom. Hard rule: at most 3 e-classroom labs at the same time.
+    - Marked in the timetable.
+- **Professor page feedback** (2026-12-03):
+  - **Notes overwrite:** already fixed by the draft boxes. Checked by editing a card after Read and during one; a regression test was added.
+  - **Available slots:**
+    - A card has any number of windows (days + start–end); an empty list means available any time. "Blocked" stays for exceptions.
+    - New rule `instructor_windows`: a class fits entirely inside one window. It is in the input check, translator, checker, describe and the agent's vocabulary.
+    - Old "not before / after" fields become one window on load.
+    - Real LLM: "he gives tr only, 9.30 till 10.45 or 2 till 3.15" gives two TR windows and no questions.
+    - A re-read drops note fields the notes no longer say.
+    - Code check: a slot on a day the Days field excludes.
+  - **Rank list and Full-time / Part-time** on the card header (saved on the card).
+  - **Max students per section, per course** ("Can teach" row):
+    - Sections the person teaches are capped at that number.
+    - The seat math assumes they teach their max sections (else their soft cap) at that size, so the course may need more.
+    - The course shows "N sections of X capped at M because of …".
+  - **Answering questions:**
+    - Reply box under each card question: the answer is saved next to the question, and the card is re-read with notes + answers. Fields come back "from notes" for approval.
+    - "Reply in assistant" opens the unified assistant (built) with the question, note and professor filled in, on cards and on the Rules tab. The Rules-tab answer box already sends answer + note to the agent.
+  - **Fewer questions:**
+    - The prompt says to ask only about what the notes say.
+    - A code guard drops questions about max load or courses when the notes (and answers) never mention them.
+  - **Name hiding:** a possessive ("X's") no longer breaks a multi-word name. Found when a reply went to the wrong person; it was dismissed, not applied.
+
 ## Next (in order)
 0. Ask the department: can we get last year's projections, so take rates can be computed properly?
    Also: INDE times (taught by INDE, we may not control them); 502 needs 2 sections at 200 seats
    for 266 E4 students (is the cap real for a project course?).
-1. Real-LLM check of the new vocabulary on a few notes (only fake-LLM tests so far).
+1. "Learned from history": propose rules like "210 recitations at 17:00 or later" automatically from last
+   year's export (part times that never vary), for the department to approve. Done by hand for 210 for now.
 2. Cards: an exact count (not only max) in the UI, and preferred days in the preference field.
 3. Upload: test on a real department file when one arrives; the course-type column is read but not used yet.
 4. Cross-page checks on both tabs (only "days vs. course days" exists so far); a progress state for slow
    proven fixes (about 2.5 min on real data).
-5. The importer calls EECE 210's evening 1h45 session a "lab" (rule: one day and 100+ min = lab); the
-   department can change it with the Part dropdown. 210 in the local workspace has an extra "lab 3" part
-   added by hand earlier (not from the import).
+5. Spring is set to 120 s (every goal level reached); at 60 s balance and overlaps are not fully reached.
 
 ## Decisions
 - Load unit = taught meetings (a shared lecture counts once, TA parts count 0).
@@ -101,4 +153,4 @@ Tests: `.venv\Scripts\python -m pytest -q tests` (177 pass, fake LLM). Real scal
 - The old taught-by parser in `frontend/src/offering.ts` is unused now (kept for reference).
 - Unsupported rules still show an Approve button (harmless).
 - The local `workspace.json` holds the imported real Fall term plus test rules from the real-LLM run.
-- No frontend unit tests yet.
+- Frontend tests: only the draft logic (`npm test`).

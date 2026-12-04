@@ -1,23 +1,28 @@
+import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { api, type Workspace } from './api/client'
 import { OfferingPanel } from './components/Offering'
 import { PlanningTab, SeatsTable } from './components/Planning'
 import { NotesPanel, RulesPanel } from './components/Rules'
 import { ProfessorsTab } from './components/Professors'
-import { SolvePanel } from './components/Solve'
+import { SolvePanel, shownResult } from './components/Solve'
 import { Timetable } from './components/Timetable'
-import { ConfirmProvider, useChange, useConfirm, useStatus, useWorkspace } from './state'
+import { AssistantPanel, DraftBanner } from './components/Assistant'
+import { AssistantProvider, ConfirmProvider, useAssistant, useChange, useConfirm, useStatus, useWorkspace } from './state'
 
 export default function App() {
   return (
     <ConfirmProvider>
-      <Shell />
+      <AssistantProvider>
+        <Shell />
+      </AssistantProvider>
     </ConfirmProvider>
   )
 }
 
 function Shell() {
   const ws = useWorkspace()
+  const assistant = useAssistant()
   return (
     <div className="flex h-full flex-col">
       <Header ws={ws.data} />
@@ -28,7 +33,12 @@ function Shell() {
       </div>
       {ws.isPending && <Centered>Loading the workspace…</Centered>}
       {ws.isError && <Centered><span className="text-brand">Cannot reach the backend: {ws.error.message}</span></Centered>}
-      {ws.data && <Workbench ws={ws.data} />}
+      {ws.data && (
+        <div className="flex min-h-0 flex-1">
+          <div className="flex min-w-0 flex-1 flex-col"><Workbench ws={ws.data} /></div>
+          {assistant.open && <AssistantPanel ws={ws.data} />}
+        </div>
+      )}
       <BottomBar ws={ws.data} />
     </div>
   )
@@ -41,6 +51,7 @@ function Centered({ children }: { children: React.ReactNode }) {
 function Header({ ws }: { ws?: Workspace }) {
   const change = useChange()
   const confirm = useConfirm()
+  const assistant = useAssistant()
   const notEmpty = !!ws && (ws.courses.length > 0 || ws.notes.trim() !== '' || ws.rules.length > 0)
 
   const loadExample = async (which: 'hard' | 'prefs') => {
@@ -63,6 +74,8 @@ function Header({ ws }: { ws?: Workspace }) {
         <span className="text-[12px] text-white/75">EECE course scheduling</span>
       </div>
       <div className="flex items-center gap-2 text-[12px]">
+        <button className={`h-7 rounded-[3px] border border-white/40 px-3 ${assistant.open ? 'bg-white text-brand' : 'hover:bg-white/10'}`}
+          onClick={() => (assistant.open ? assistant.close() : assistant.show())}>Assistant</button>
         <select
           className="h-7 rounded-[3px] border border-white/40 bg-white/10 px-2 text-white"
           value=""
@@ -91,7 +104,7 @@ function Workbench({ ws }: { ws: Workspace }) {
     && (c.components ?? []).some((p, i) => i === 0 && p.teacher !== 'ta')).length
   const waiting = ws.rules.filter((r) => r.status === 'pending').length + ws.questions.filter((q) => q.status === 'open').length
   const unused = ws.professors.filter((p) => !p.sections && !ws.courses.some((c) => c.pool?.includes(p.name))).length
-  const res = ws.result
+  const res = shownResult(ws)
   const noTeacher = res?.no_teacher?.length ?? 0
   const tt = !res ? '' : res.status.startsWith('SOLVED') ? (noTeacher ? `Solved · ${noTeacher} no teacher` : 'Solved') : res.status === 'INVALID_INPUT' ? 'Fix input' : 'Conflict'
   const tabs: [Tab, string, string][] = [
@@ -120,7 +133,7 @@ function Workbench({ ws }: { ws: Workspace }) {
         {tab === 'courses' && <><SeatsTable ws={ws} /><OfferingPanel ws={ws} /></>}
         {tab === 'professors' && <ProfessorsTab ws={ws} />}
         {tab === 'rules' && <div className="flex flex-col gap-2"><NotesPanel ws={ws} /><RulesPanel ws={ws} /></div>}
-        {tab === 'timetable' && <div className="flex h-full min-h-[70vh] flex-col"><SolvePanel ws={ws} timetable={<Timetable ws={ws} />} /></div>}
+        {tab === 'timetable' && <div className="flex h-full min-h-[70vh] flex-col"><DraftBanner ws={ws} /><SolvePanel ws={ws} timetable={<Timetable ws={ws} />} /></div>}
       </main>
     </>
   )
@@ -159,6 +172,21 @@ function BottomBar({ ws }: { ws?: Workspace }) {
       <span>Last solve: {res ? `${res.status} in ${res.stats?.total_seconds ?? '?'} s` : 'none'}</span>
       <span>Checker: {res?.check ? (res.check.passed ? 'PASS' : 'FAIL') : '—'}</span>
       <span className="ml-auto">{ws?.saved_at ? `Saved ${new Date(ws.saved_at).toLocaleTimeString()}` : 'Not saved yet'}</span>
+      <Build />
     </footer>
+  )
+}
+
+/** Which code runs: the UI's commit and the backend's (from /api/health). Red when they differ. */
+function Build() {
+  const h = useQuery({ queryKey: ['health'], refetchInterval: 30000,
+    queryFn: async () => (await api.GET('/api/health' as never)).data as unknown as { commit: string; dirty: boolean; started_at: string } })
+  const api_ = h.data?.commit
+  const same = api_ === __UI_COMMIT__
+  return (
+    <span className={`text-[10px] ${api_ && !same ? 'font-semibold text-brand' : 'text-foot'}`}
+      title={h.data ? `backend started ${new Date(h.data.started_at).toLocaleString()}${h.data.dirty ? ', with uncommitted changes' : ''}` : 'backend not reachable'}>
+      ui {__UI_COMMIT__} · api {api_ ?? '…'}{h.data?.dirty ? '+' : ''}{api_ && !same ? ' (different: restart or rebuild)' : ''}
+    </span>
   )
 }

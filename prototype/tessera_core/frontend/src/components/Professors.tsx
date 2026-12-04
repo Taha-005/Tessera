@@ -1,16 +1,20 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { api, type Workspace } from '../api/client'
-import { useChange, useDebounced } from '../state'
+import { useAssistant, useChange, useDraft } from '../state'
 import { UploadButton } from './Upload'
 
+type Slot = { days: string; start: string; end: string }
 type Fields = {
-  days?: string[]; not_before?: string; not_after?: string; window_days?: string
-  blocked?: { days: string; start: string; end: string }[]
+  days?: string[]; slots?: Slot[]
+  blocked?: Slot[]
   preference?: { kind: string; days?: string[]; weight?: number }; max_load?: number
-  counts?: Record<string, { exact?: number; max?: number }>
+  counts?: Record<string, { exact?: number; max?: number; max_students?: number }>
+  max_students?: number; rank?: string; employment?: string
 }
+type Other = { text: string; rule_id?: string | null; rule_note?: string }
 type Card = { notes: string; status: string; error?: string | null; fields: Fields & { can_teach?: string[] }; from: Record<string, string>
-  questions?: string[]; other?: string[]; read_notes?: string }
+  questions?: string[]; other?: Other[]; read_notes?: string; answers?: { question: string; answer: string; at?: string }[]
+  history?: { text: string; at?: string | null }[]; stale?: string[]; trace?: { text: string; to: string }[]; other_notes?: Other[] }
 
 const EMPTY: Card = { notes: '', status: 'idle', fields: {}, from: {} }
 
@@ -25,6 +29,7 @@ export function ProfessorsTab({ ws }: { ws: Workspace }) {
   const reading = all.filter(([, c]) => c.status === 'reading').length
   const fresh = all.filter(([, c]) => c.notes?.trim() && c.read_notes !== c.notes && c.status !== 'reading').length
   const needs = all.filter(([n, c]) => ['needs', 'failed'].includes(c.status) || checks[n]?.length)
+    .concat(Object.keys(checks).filter((n) => !cards[n]).map((n) => [n, EMPTY] as [string, Card]))
   const unclear = ((ws.paste_report as { unclear?: { text: string; question: string }[] } | null)?.unclear) ?? []
   const ready = all.filter(([n, c]) => c.status === 'done' && !checks[n]?.length && Object.values(c.from).includes('notes'))
   return (
@@ -55,8 +60,13 @@ export function ProfessorsTab({ ws }: { ws: Workspace }) {
               <div key={n} className="border-t border-line py-1">
                 <b className="text-ink">{n}</b>{' '}
                 {c.status === 'failed' && <span className="text-brand">could not be read: {c.error} </span>}
-                {(c.questions ?? []).map((q) => <div key={q}>❓ {q}</div>)}
-                {(c.other ?? []).map((o) => <div key={o} className="text-muted">not a field (add a rule if needed): “{o}”</div>)}
+                {(c.questions ?? []).map((q) => <QuestionReply key={q} name={n} card={c} q={q} />)}
+                {(c.other ?? []).map((o) => <div key={o.text} className="text-muted">other note: “{o.text}”{o.rule_id ? <> → proposed rule <b>{o.rule_id}</b> (Rules tab)</> : ' (comment for people)'}{o.rule_note ? ` — ${o.rule_note}` : ''}</div>)}
+                {(c.stale ?? []).map((k) => (
+                  <div key={k} className="text-[#b35c00]">⚠ {k}: not in current notes — keep or remove?{' '}
+                    <button className="btn-link" onClick={() => change.mutate(() => api.POST('/api/cards/{name}/stale' as never, { params: { path: { name: n } }, body: { field: k, keep: true } } as never))}>keep</button>{' '}
+                    <button className="btn-link text-brand" onClick={() => change.mutate(() => api.POST('/api/cards/{name}/stale' as never, { params: { path: { name: n } }, body: { field: k, keep: false } } as never))}>remove</button></div>))}
+                {(c.trace ?? []).filter((t) => t.to === 'not placed').map((t) => <div key={t.text} className="text-brand">⚠ not placed by the reader: “{t.text}” (add it to a field or rule by hand)</div>)}
                 {(checks[n] ?? []).map((x) => <div key={x} className="text-[#b35c00]">⚠ {x}</div>)}
               </div>
             ))}
@@ -67,8 +77,8 @@ export function ProfessorsTab({ ws }: { ws: Workspace }) {
           </div>}
         </div>
       )}
-      <div className="grid grid-cols-1 gap-2 xl:grid-cols-2">
-        {people.map((p) => <ProfCard key={p.name} ws={ws} name={p.name} rank={p.rank ?? null} card={cards[p.name] ?? EMPTY} />)}
+      <div className="grid grid-cols-1 gap-2 2xl:grid-cols-2">
+        {people.map((p) => <ProfCard key={p.name} ws={ws} name={p.name} rank={p.rank ?? null} employment={p.employment ?? null} card={cards[p.name] ?? EMPTY} />)}
       </div>
     </div>
   )
@@ -88,47 +98,67 @@ function Tag({ src }: { src?: string }) {
   return <span className={`ml-1 rounded-[2px] px-1 text-[10px] ${cls}`}>{txt}</span>
 }
 
-function ProfCard({ ws, name, rank, card }: { ws: Workspace; name: string; rank: string | null; card: Card }) {
+const RANKS = ['Chairperson', 'Professor', 'Associate Professor', 'Assistant Professor', 'Lecturer', 'Instructor', 'Other']
+
+function ProfCard({ ws, name, rank, employment, card }: { ws: Workspace; name: string; rank: string | null; employment: string | null; card: Card }) {
   const change = useChange()
   const f = card.fields
-  const [notes, setNotes] = useState(card.notes)
-  useEffect(() => setNotes(card.notes), [card.notes])
-  const saveNotes = useDebounced((n: string) => change.mutate(() => api.PUT('/api/cards/{name}', { params: { path: { name } }, body: { notes: n } })))
+  const assistant = useAssistant()
+  const draft = useDraft(card.notes, (n, done) => change.mutate(() => api.PUT('/api/cards/{name}', { params: { path: { name } }, body: { notes: n } }), { onSettled: done }))
   const set = (fields: Fields) => change.mutate(() => api.PUT('/api/cards/{name}', { params: { path: { name } }, body: { fields } }))
   const teaches = ws.courses.filter((c) => c.pool?.includes(name)).map((c) => c.id)
   const setTeach = (list: string[]) => change.mutate(() => api.PUT('/api/cards/{name}', { params: { path: { name } }, body: { can_teach: list } }))
   const [addCourse, setAddCourse] = useState('')
-  const partTime = (rank ?? '').toLowerCase().includes('part-time')
+  const who = (body: { rank?: string; employment?: 'Full-time' | 'Part-time' | '' }) => change.mutate(() => api.PUT('/api/cards/{name}', { params: { path: { name } }, body }))
   const daysValue = f.days ? f.days.join(',') : ''
+  const decide = (field: string) => card.from[field] === 'notes' && card.status !== 'reading'
+    ? (ok: boolean) => change.mutate(() => api.POST(`/api/cards/{name}/${ok ? 'approve' : 'reject'}-field` as never, { params: { path: { name } }, body: { field } } as never))
+    : undefined
+  const history = card.history ?? []
+  const [earlier, setEarlier] = useState(false)
+  const shownHistory = earlier ? history : history.slice(-1)
 
   return (
     <div className="panel">
       <div className="panel-head">
-        <span>{name} <span className="font-normal text-muted">· {rank ?? 'rank unknown'}{rank ? (partTime ? ' · part-time' : ' · full-time') : ''}</span></span>
+        <span className="flex items-center gap-1">{name}
+          <select className="field h-6 font-normal" aria-label={`${name} rank`} value={rank ?? ''} onChange={(e) => who({ rank: e.target.value })}>
+            <option value="">rank unknown</option>
+            {[...RANKS, ...(rank && !RANKS.includes(rank) ? [rank] : [])].map((r) => <option key={r} value={r}>{r}</option>)}
+          </select>
+          <select className="field h-6 font-normal" aria-label={`${name} employment`} value={employment ?? ''} onChange={(e) => who({ employment: e.target.value as 'Full-time' | 'Part-time' | '' })}>
+            <option value="">full/part-time?</option><option value="Full-time">Full-time</option><option value="Part-time">Part-time</option>
+          </select>
+          {(['rank', 'employment'] as const).filter((k) => f[k] && card.from[k] === 'notes').map((k) => (
+            <span key={k} className="inline-flex items-center gap-1 whitespace-nowrap text-[11px] font-normal text-[#8a6d00]">proposed {k}: <b>{f[k]}</b>
+              <Decide on={decide(k)} /></span>))}
+          {employment === 'Full-time' && <TargetLoad name={name} ws={ws} />}</span>
         <span className="flex items-center gap-2 text-[11px] font-normal">
           <Status s={card.status} />
           {card.status === 'failed' && <button className="btn-link" onClick={() => change.mutate(() => api.POST('/api/cards/{name}/read', { params: { path: { name } } }))}>retry</button>}
+          <button className="btn-link" onClick={() => assistant.show(name)}>ask the assistant</button>
           {Object.values(card.from).includes('notes') && card.status !== 'reading' && <button className="btn-link" onClick={() => change.mutate(() => api.POST('/api/cards/{name}/approve', { params: { path: { name } } }))}>approve</button>}
         </span>
       </div>
-      <div className="grid grid-cols-[1fr_1fr] gap-3 p-3">
+      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3 p-3">
         <div>
-          <div className="mb-0.5 text-[11px] text-muted">Notes (an email, a message, your own words)</div>
-          <textarea className="field h-28 w-full resize-y py-1 leading-5" placeholder="e.g. only TR, not before 10, prefers mornings, max 3 sections"
-            value={notes} onChange={(e) => { setNotes(e.target.value); saveNotes(e.target.value) }} />
+          {(history.length > 0 || (card.answers ?? []).length > 0) && <div className="mb-1 max-h-28 overflow-auto rounded-[2px] border border-line bg-strip px-2 py-1 text-[11px]">
+            {history.length > 1 && <button className="btn-link text-[11px]" onClick={() => setEarlier(!earlier)}>{earlier ? 'hide earlier' : `show earlier (${history.length - 1})`}</button>}
+            {shownHistory.map((h, i) => <div key={i}><span className="text-muted">{h.at ? h.at.slice(0, 10) : 'earlier'}:</span> {h.text}</div>)}
+            {(card.answers ?? []).map((a, i) => <div key={`a${i}`} className="text-muted">Q: {a.question} → <b className="text-ink">A: {a.answer}</b></div>)}
+          </div>}
+          {(card.trace ?? []).length > 0 && <details className="mb-1 text-[11px]"><summary className="cursor-pointer text-link">Where each sentence went ({(card.trace ?? []).length})</summary>
+            {(card.trace ?? []).map((t, i) => <div key={i} className={t.to === 'not placed' ? 'text-brand' : ''}>“{t.text}” → {t.to}</div>)}</details>}
+          {(card.other_notes ?? []).length > 0 && <div className="mb-1 text-[11px]"><span className="text-muted">Other notes:</span> {(card.other_notes ?? []).map((o) => o.text + (o.rule_id ? ` (rule ${o.rule_id})` : '')).join(' · ')}</div>}
+          <div className="mb-0.5 text-[11px] text-muted">{(card.history ?? []).length ? 'Add a note (kept under the earlier ones, with the date)' : 'Notes (an email, a message, your own words)'}</div>
+          <textarea rows={2} className="field min-h-[44px] w-full resize-none overflow-hidden py-1 leading-5" placeholder="e.g. only TR, not before 10, prefers mornings, max 3 sections"
+            {...draft.bind} ref={grow} onInput={(e) => grow(e.currentTarget)} />
           <div className="mt-1 text-[11px] text-muted">Can teach</div>
           <div className="flex flex-wrap gap-1">
             {teaches.map((cid) => (
-              <span key={cid} className="inline-flex items-center gap-1 rounded-[2px] border border-line px-1.5">
-                <span className="text-ink">{cid}</span>
-                <input className="h-5 w-8 border border-line text-center text-[10px]" title="at most this many sections of this course (empty = no limit)"
-                  placeholder="max" defaultValue={f.counts?.[cid]?.max ?? f.counts?.[cid]?.exact ?? ''}
-                  onBlur={(e) => {
-                    const v = e.target.value.trim()
-                    const counts = { ...(f.counts ?? {}) }
-                    if (v) counts[cid] = { max: Number(v) }; else delete counts[cid]
-                    set({ counts })
-                  }} />
+              <span key={cid} className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-[2px] border border-line px-1.5 py-0.5">
+                <span className="font-semibold text-ink">{cid}</span>
+                {(['max', 'max_students'] as const).map((k) => <CountBox key={k} name={name} cid={cid} k={k} f={f} set={set} />)}
                 <button className="btn-link text-brand" aria-label={`${name} no longer teaches ${cid}`} onClick={() => setTeach(teaches.filter((x) => x !== cid))}>✕</button>
               </span>
             ))}
@@ -137,12 +167,12 @@ function ProfCard({ ws, name, rank, card }: { ws: Workspace; name: string; rank:
             <datalist id="all-courses">{ws.courses.map((c) => <option key={c.id} value={c.id} />)}</datalist>
           </div>
           {(f.can_teach ?? []).filter((x) => !teaches.includes(x)).length > 0 &&
-            <div className="text-[11px] text-[#b35c00]">From notes, waiting for approval: also {(f.can_teach ?? []).filter((x) => !teaches.includes(x)).join(', ')}</div>}
+            <div className="text-[11px] text-[#b35c00]">From notes, waiting for approval: also {(f.can_teach ?? []).filter((x) => !teaches.includes(x)).join(', ')} <Decide on={decide('can_teach')} /></div>}
           {teaches.length === 0 && !(f.can_teach ?? []).length && <div className="text-[11px] text-[#b35c00]">Nothing to teach yet.</div>}
-          {(card.questions ?? []).map((q) => <div key={q} className="text-[11px] text-[#b35c00]">❓ {q}</div>)}
+          {(card.questions ?? []).map((q) => <QuestionReply key={q} name={name} card={card} q={q} />)}
         </div>
         <div className="flex flex-col gap-1.5 text-[12px]">
-          <Row label="Days" tag={card.from.days}>
+          <Row label="Days" tag={card.from.days} decide={decide('days')}>
             <select className="field" value={['', 'MWF', 'TR', 'MW', 'MTWR'].includes(daysValue) ? daysValue : 'custom'}
               onChange={(e) => set({ days: e.target.value ? e.target.value.split(',') : undefined })}>
               <option value="">any</option><option value="MWF">MWF only</option><option value="TR">TR only</option>
@@ -150,21 +180,25 @@ function ProfCard({ ws, name, rank, card }: { ws: Workspace; name: string; rank:
               {!['', 'MWF', 'TR', 'MW', 'MTWR'].includes(daysValue) && <option value="custom">{daysValue}</option>}
             </select>
           </Row>
-          <Row label="Not before / after" tag={card.from.not_before}>
-            <input type="time" className="field" value={f.not_before ?? ''} onChange={(e) => set({ not_before: e.target.value || undefined })} />
-            <input type="time" className="field" value={f.not_after ?? ''} onChange={(e) => set({ not_after: e.target.value || undefined })} />
-            <input className="field w-14" placeholder="on days" title="only on these days, e.g. F (empty = every day)" defaultValue={f.window_days ?? ''}
-              onBlur={(e) => set({ window_days: e.target.value.toUpperCase() || undefined })} />
-          </Row>
-          <Row label="Blocked" tag={card.from.blocked}>
+          <Row label="Available slots" tag={card.from.slots} decide={decide('slots')}>
             <div className="flex flex-col gap-0.5">
+              {(f.slots ?? []).map((b, i) => (
+                <span key={i}>{b.days} {b.start}–{b.end} <button className="btn-link text-brand" aria-label={`remove slot ${b.days} ${b.start}`} onClick={() => set({ slots: (f.slots ?? []).filter((_, j) => j !== i) })}>✕</button></span>
+              ))}
+              {!(f.slots ?? []).length && <span className="text-[11px] text-muted">none: available any time</span>}
+              <SlotAdd label="+ add slot" onAdd={(b) => set({ slots: [...(f.slots ?? []), b] })} />
+            </div>
+          </Row>
+          <Row label="Blocked" tag={card.from.blocked} decide={decide('blocked')}>
+            <div className="flex flex-col gap-0.5">
+              <span className="text-[11px] text-muted">times they can't teach, e.g. a committee meeting</span>
               {(f.blocked ?? []).map((b, i) => (
                 <span key={i}>{b.days} {b.start}–{b.end} <button className="btn-link text-brand" onClick={() => set({ blocked: (f.blocked ?? []).filter((_, j) => j !== i) })}>✕</button></span>
               ))}
-              <BlockedAdd onAdd={(b) => set({ blocked: [...(f.blocked ?? []), b] })} />
+              <SlotAdd label="+ block" onAdd={(b) => set({ blocked: [...(f.blocked ?? []), b] })} />
             </div>
           </Row>
-          <Row label="Preference" tag={card.from.preference}>
+          <Row label="Preference" tag={card.from.preference} decide={decide('preference')}>
             <select className="field" value={f.preference?.kind ?? ''} onChange={(e) => set({ preference: e.target.value ? { kind: e.target.value, weight: f.preference?.weight ?? 3 } : undefined })}>
               <option value="">none</option><option value="mornings">mornings</option><option value="afternoons">afternoons</option>
             </select>
@@ -176,7 +210,14 @@ function ProfCard({ ws, name, rank, card }: { ws: Workspace; name: string; rank:
           <Row label="Max load" tag={card.from.max_load}>
             <input type="number" min={0} className="field w-16" defaultValue={f.max_load ?? ''} key={f.max_load ?? 'none'}
               onBlur={(e) => set({ max_load: e.target.value === '' ? undefined : Number(e.target.value) })} />
-            <span className="text-[11px] text-muted">classes taught (a shared lecture counts once)</span>
+            <span className="text-[11px] text-muted">classes</span>
+            <Decide on={decide('max_load')} />
+          </Row>
+          <Row label="Max students per section (all courses)">
+            <input title="Applies to every course they teach, including courses added later, unless a course has its own number" className="field w-14" inputMode="numeric" aria-label={`${name} max students all courses`}
+              defaultValue={f.max_students ?? ''} key={`ms${f.max_students ?? ''}`}
+              onBlur={(e) => { const v = e.target.value.trim(); if (v !== String(f.max_students ?? '')) set({ max_students: v ? Number(v) : null } as unknown as Fields) }} />
+            <Tag src={card.from.max_students} /><Decide on={decide('max_students')} />
           </Row>
         </div>
       </div>
@@ -185,25 +226,71 @@ function ProfCard({ ws, name, rank, card }: { ws: Workspace; name: string; rank:
   )
 }
 
-function Row({ label, tag, children }: { label: string; tag?: string; children: React.ReactNode }) {
+function Row({ label, tag, decide, children }: { label: string; tag?: string; decide?: (ok: boolean) => void; children: React.ReactNode }) {
   return (
     <div className="flex items-center gap-2">
       <span className="w-28 shrink-0 text-[11px] text-muted">{label}<Tag src={tag} /></span>
-      <div className="flex flex-wrap items-center gap-1">{children}</div>
+      <div className="flex flex-wrap items-center gap-1">{children}<Decide on={decide} /></div>
     </div>
   )
 }
 
-function BlockedAdd({ onAdd }: { onAdd: (b: { days: string; start: string; end: string }) => void }) {
+/** Small Approve / Reject buttons next to a value proposed from the notes. */
+function Decide({ on }: { on?: (ok: boolean) => void }) {
+  if (!on) return null
+  return (
+    <span className="inline-flex gap-1">
+      <button className="h-5 rounded-[2px] border border-[#1d6b2f] bg-[#e6f4ea] px-1.5 text-[10px] font-semibold text-[#1d6b2f]" onClick={() => on(true)}>Approve</button>
+      <button className="h-5 rounded-[2px] border border-brand/50 bg-white px-1.5 text-[10px] font-semibold text-brand" onClick={() => on(false)}>Reject</button>
+    </span>
+  )
+}
+
+function grow(el: HTMLTextAreaElement | null) {
+  if (!el) return
+  el.style.height = 'auto'
+  el.style.height = `${el.scrollHeight + 2}px`
+}
+
+/** One can-teach number. Max students without its own number shows the card default as "40 · default". */
+function CountBox({ name, cid, k, f, set }: { name: string; cid: string; k: 'max' | 'max_students'; f: Fields; set: (x: Fields) => void }) {
+  const cur = f.counts?.[cid] ?? {}
+  const own = k === 'max' ? (cur.max ?? cur.exact) : cur.max_students
+  const fallback = k === 'max_students' && own == null ? f.max_students : undefined
+  const [editing, setEditing] = useState(false)
+  const label = k === 'max' ? 'max sections' : 'max students'
+  return (
+    <label className="inline-flex items-center gap-1 text-[10px] text-muted">{label}
+      {fallback != null && !editing
+        ? <button className="text-[11px] text-ink hover:underline" title="the card default: click to give this course its own number" onClick={() => setEditing(true)}>{fallback} · default</button>
+        : <input className="h-5 w-10 rounded-[2px] border border-line text-center text-[11px]" inputMode="numeric" autoFocus={editing} aria-label={`${name} ${cid} ${label}`}
+            title={k === 'max' ? 'at most this many sections of this course (empty = no limit)' : 'at most this many students in each of their sections (smaller sections; the course may need more)'}
+            defaultValue={own ?? ''} key={`${k}${own ?? ''}`}
+            onBlur={(e) => {
+              setEditing(false)
+              const v = e.target.value.trim()
+              if (String(own ?? '') === v) return
+              const next = { ...cur }
+              if (k === 'max') { delete next.exact; delete next.max }
+              if (v) next[k] = Number(v); else delete next[k]
+              const counts = { ...(f.counts ?? {}) }
+              if (Object.keys(next).length) counts[cid] = next; else delete counts[cid]
+              set({ counts })
+            }} />}
+    </label>
+  )
+}
+
+function SlotAdd({ label, onAdd }: { label: string; onAdd: (b: Slot) => void }) {
   const [d, setD] = useState('')
   const [a, setA] = useState('')
   const [b, setB] = useState('')
   return (
-    <span className="flex items-center gap-1">
-      <input className="field h-6 w-12" placeholder="days" value={d} onChange={(e) => setD(e.target.value.toUpperCase())} />
-      <input type="time" className="field h-6" value={a} onChange={(e) => setA(e.target.value)} />
-      <input type="time" className="field h-6" value={b} onChange={(e) => setB(e.target.value)} />
-      <button className="btn h-6" disabled={!d || !a || !b} onClick={() => { onAdd({ days: d, start: a, end: b }); setD(''); setA(''); setB('') }}>+ block</button>
+    <span className="flex flex-wrap items-center gap-1">
+      <input className="field h-6 w-12 px-1" placeholder="days" value={d} onChange={(e) => setD(e.target.value.toUpperCase())} />
+      <input type="time" className="field h-6 w-[92px] px-1" value={a} onChange={(e) => setA(e.target.value)} />
+      <input type="time" className="field h-6 w-[92px] px-1" value={b} onChange={(e) => setB(e.target.value)} />
+      <button className="btn h-6" disabled={!d || !a || !b || a >= b} onClick={() => { onAdd({ days: d, start: a, end: b }); setD(''); setA(''); setB('') }}>{label}</button>
     </span>
   )
 }
@@ -225,7 +312,7 @@ function PasteBox({ ws }: { ws: Workspace }) {
             placeholder="e.g. Nassar can only come TR. He also wants at most 3 classes. Farah prefers afternoons…" />
           <div className="mt-1 flex items-center gap-2">
             <button className="btn-primary" disabled={!text.trim() || change.isPending}
-              onClick={() => change.mutate(() => api.POST('/api/cards/paste', { body: { text } }), { onSuccess: () => setText('') })}>Split into cards</button>
+              onClick={() => { const sent = text; change.mutate(() => api.POST('/api/cards/paste', { body: { text: sent } }), { onSuccess: () => setText((now) => (now === sent ? '' : now)) }) }}>Split into cards</button>
             <span className="text-[11px] text-muted">Each sentence goes to the professor it names (by code, nothing sent anywhere); then press Read all.</span>
           </div>
           {rep && (
@@ -239,5 +326,40 @@ function PasteBox({ ws }: { ws: Workspace }) {
         </div>
       )}
     </div>
+  )
+}
+
+/** One of the agent's questions on a card: answer here (saved on the card, the card is read again and the fields come
+ * back "from notes" for approval) or in the assistant for a longer back-and-forth. */
+function QuestionReply({ name, card, q }: { name: string; card: Card; q: string }) {
+  const change = useChange()
+  const assistant = useAssistant()
+  const [text, setText] = useState('')
+  const send = () => { const a = text.trim(); if (a) change.mutate(() => api.POST('/api/cards/{name}/answer', { params: { path: { name } }, body: { question: q, answer: a } })) }
+  return (
+    <div className="mt-1 text-[11px]">
+      <div className="text-[#b35c00]">❓ {q}</div>
+      <div className="flex items-center gap-1">
+        <input className="field h-6 flex-1" placeholder="Your answer…" aria-label={`Answer: ${q}`} value={text} onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter') send() }} />
+        <button className="btn h-6" disabled={!text.trim() || change.isPending} onClick={send}>Reply</button>
+        <button className="btn-link" onClick={() => assistant.show(name, `About ${name}'s card note “${card.notes}”, you asked: “${q}”. My answer: `)}>Reply in assistant</button>
+      </div>
+      {change.isError && <div className="text-brand">{change.error.message}</div>}
+    </div>
+  )
+}
+
+/** Full-timer's target load, given by the department. Empty = last year's load is used as a flagged estimate. */
+function TargetLoad({ name, ws }: { name: string; ws: Workspace }) {
+  const change = useChange()
+  const p = ws.professors.find((x) => x.name === name) as { target_load?: number | null; last_load?: number } | undefined
+  const given = p?.target_load
+  return (
+    <label className="flex items-center gap-1 whitespace-nowrap text-[11px] font-normal text-muted">target load
+      <input className="field h-6 w-10" aria-label={`${name} target load`} inputMode="numeric" defaultValue={given ?? ''} key={given ?? 'none'}
+        onBlur={(e) => { const v = e.target.value.trim(); if (v !== String(given ?? '')) change.mutate(() => api.PUT('/api/cards/{name}', { params: { path: { name } }, body: { target_load: v === '' ? '' : Number(v) } as never })) }} />
+      {given == null && <span className="text-[#b35c00]" title="Not from the department: last year's load is used until you enter a number">estimate {p?.last_load ?? 0}, not from department</span>}
+    </label>
   )
 }

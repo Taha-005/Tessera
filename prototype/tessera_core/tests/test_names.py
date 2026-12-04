@@ -101,3 +101,11 @@ def test_a_different_name_is_not_taken_for_a_close_one():
     assert len(qs) == 1 and qs[0]["text"] == "Haddad" and qs[0]["candidates"] == []
     assert p.code["Khadra"] not in p.mask("dr Haddad wants afternoons")
     assert p.mask("dr Nassor only MWF") == f"dr {p.code['Nassar']} only MWF"  # a real typo still works
+
+
+def test_a_possessive_keeps_the_whole_name():
+    from agent.names import Pseudonyms
+    h = Pseudonyms(["Abi Haddad Omar", "Nassif"], {"Nassif": {"last": "Nassif", "first": "Haddad"}})
+    a, r = h.code["Abi Haddad Omar"], h.code["Nassif"]
+    assert h.mask("About Abi Haddad Omar's card note: Abi Haddad Omar teaches TR") == f"About {a}'s card note: {a} teaches TR"
+    assert h.mask("Haddad's request") == f"{r}'s request"

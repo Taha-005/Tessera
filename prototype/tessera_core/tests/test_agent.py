@@ -125,7 +125,8 @@ def test_ask_rejects_anything_not_exact(monkeypatch):
 def test_vocab_lists_every_solver_type_except_plan_made_ones():
     from agent.extract import VOCAB
     from core.input_check import SCHEMAS
-    missing = [t for t in SCHEMAS if f"- {t}:" not in VOCAB and t != "cohort_overlap"]  # cohort_overlap: from the plan
+    made = {"cohort_overlap", "fulltime_first", "day_balance"}  # from the plan or the department defaults
+    missing = [t for t in SCHEMAS if f"- {t}:" not in VOCAB and t not in made]
     assert missing == []
 
 
