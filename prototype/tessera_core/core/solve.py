@@ -482,6 +482,12 @@ def solve(term_source, constraints: list[dict], time_limit: float = 60, seed: in
     return out
 
 
+def without_professor_preferences(constraints: list[dict]) -> list[dict]:
+    """Mode A ignores professor preferences: soft rules about one professor (from the professor cards) are left
+    out of both passes. Their hard rules (days, slots, blocked, load, counts) and every other rule stay."""
+    return [c for c in constraints if c.get("hard", True) or "instructor_id" not in c.get("params", {})]
+
+
 # ---------------------------------------------------------------- preferences-first mode
 
 
