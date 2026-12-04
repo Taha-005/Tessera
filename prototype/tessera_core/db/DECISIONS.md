@@ -24,3 +24,13 @@ One line each: the choice, then why. Newest stage last.
 - `cross_list` keeps the smaller code first (CHECK `course_code < also_code`), so both orders are one pair and UNIQUE refuses duplicates.
 - No "courses required per term" column on `rank` yet: adding a nullable column later is one small migration.
 - A `changes.log()` hook is called by every write function from the start; it writes rows once `change_log` exists (stage 9).
+
+## Stage 3: documents library
+- `api/main.py` gets an import line plus the `include_router` line (2 lines): clearer than an inline import.
+- The stored path must be exactly `<id>.csv` or `<id>.xlsx` (CHECK), so no stored path can point elsewhere; the uploaded name is data only.
+- Content is sniffed too: an `.xlsx` must be a zip workbook, a `.csv` must not contain NUL bytes; empty files are refused.
+- What a kind belongs to (CHECK + function): catalogue plans -> a catalogue year; dept schedule, planning workbook, draft timetable, registrar export -> a term; faculty list -> optionally a term.
+- Uploading a removed document's exact content again brings the same document back (status `stored`): there is one row per content.
+- Removing a document deletes the rows that were read from it (sections, plans, people links...; each stage registers its tables), keeps the document row and the file: otherwise a wrong file could never be replaced.
+- Row and file are written in one transaction; if the row fails, the file is deleted again.
+- `uploaded_at` is ISO-8601 UTC text.
