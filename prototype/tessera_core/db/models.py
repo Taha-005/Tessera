@@ -421,6 +421,7 @@ class ScheduleVersion(Base):
     approved_by: Mapped[int | None] = mapped_column(ForeignKey("user.id"))
     approved_at: Mapped[str | None] = mapped_column(Text)
     note: Mapped[str | None] = mapped_column(Text)
+    result: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))  # B5: the solver's whole answer (drafts saved automatically)
     __table_args__ = (
         UniqueConstraint("term_id", "number", name="uq_schedule_version_term_number"),
         CheckConstraint("number >= 1", name="number"),

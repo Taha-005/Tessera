@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import contextvars
 import copy
+import hashlib
 import json
 import threading
 from dataclasses import dataclass
@@ -183,6 +184,11 @@ class DbStore:
             self._saves = (self._saves + [(new, client)])[-KEEP_SAVES:]
             self._base = max(self._base, self._saves[0][0] - 1) if len(self._saves) == KEEP_SAVES else self._base
 
+    def version_of(self, res) -> int | None:
+        """The draft already saved for this result in the current term (B5), or None."""
+        with self.lock:
+            return self._hooks.version_of(self.term_id, res)
+
     def replace(self, ws: dict) -> None:
         with self.lock:
             e = Entry(ws)
@@ -242,15 +248,97 @@ class DbStore:
             return new
 
 
+POINTER = "$version"
+SLOTS = (("result", None), ("draft_result", None), ("compare", "a"), ("compare", "b"))
+SLOT_NOTES = {"result": "solve, saved automatically", "draft_result": "assistant's solve, saved automatically",
+              "a": "A (students first), saved automatically", "b": "B (professors first), saved automatically"}
+
+
+def result_hash(res: dict) -> str:
+    return hashlib.sha256(json.dumps(res, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def _slot(data: dict, key: str, sub: str | None):
+    box = data.get(key) if sub else data
+    name = sub or key
+    return (box, name) if isinstance(box, dict) else (None, name)
+
+
+def pointers(data: dict | None) -> dict[str, int]:
+    """Stored entry -> {"result" | "draft_result" | "compare.a" | "compare.b": version id} it points to."""
+    out = {}
+    for key, sub in SLOTS:
+        box, name = _slot(data or {}, key, sub)
+        v = (box or {}).get(name)
+        if isinstance(v, dict) and set(v) == {POINTER} and isinstance(v[POINTER], int):
+            out[f"{key}.{sub}" if sub else key] = v[POINTER]
+    return out
+
+
 class Hooks:
-    """How an entry is stored: `persist` turns the in-memory workspace into the stored JSON, `resolve` turns
-    stored JSON back (data foundation B5 stores solver results as schedule versions here)."""
+    """How an entry is stored (data foundation B5).
+
+    `persist` turns the in-memory workspace into the stored JSON: each solved result (`result`,
+    `draft_result`, `compare.a`, `compare.b`) is saved once as a Tessera draft `schedule_version` (with the
+    whole answer in `schedule_version.result`) and the entry keeps only `{"$version": id}`. The same answer
+    saved again (unchanged, or moved from a slot to another: Use) points to the same version. Older automatic
+    drafts are pruned to the last `KEEP_DRAFTS` of the term (never approved ones, never one the entry points
+    to, never one a person saved by hand). `resolve` turns pointers back into full results, so the app and the
+    API see the same objects as before."""
+
+    def __init__(self):
+        self.known: dict[str, dict[str, int]] = {}   # term -> {hash of a result: its version id}
 
     def persist(self, s, term_id: str, ws: dict) -> dict:
-        return json.loads(json.dumps(ws))
+        from db import schedules
+        from db.models import ScheduleVersion
+        data = json.loads(json.dumps(ws))
+        known = self.known.setdefault(term_id, {})
+        made = False
+        for key, sub in SLOTS:
+            box, name = _slot(data, key, sub)
+            res = (box or {}).get(name)
+            if not schedules.is_saveable(res):
+                continue
+            h = result_hash(res)
+            vid = known.get(h)
+            v = s.get(ScheduleVersion, vid) if vid else None
+            if v is None or v.term_id != term_id:
+                limit = (data.get("compare") or {}).get("time_limit") if sub else None
+                try:
+                    with s.begin_nested():   # a result the offering no longer explains: kept in the entry as is
+                        v = schedules.save_auto(s, term_id, data, res, time_limit=limit)
+                        v.note = SLOT_NOTES[name]
+                except Exception:  # noqa: BLE001
+                    continue
+                known[h] = v.id
+                made = True
+            box[name] = {POINTER: v.id}
+        if made:
+            schedules.prune_drafts(s, term_id, keep=set(pointers(data).values()))
+        return data
 
     def resolve(self, s, term_id: str, data: dict) -> dict:
+        from db.models import ScheduleVersion
+        known = self.known.setdefault(term_id, {})
+        for key, sub in SLOTS:
+            box, name = _slot(data, key, sub)
+            v = (box or {}).get(name)
+            if not (isinstance(v, dict) and set(v) == {POINTER}):
+                continue
+            row = s.get(ScheduleVersion, v[POINTER]) if isinstance(v[POINTER], int) else None
+            if row is None or row.term_id != term_id or row.result is None:
+                box[name] = None   # the draft is gone (or belongs to another term): nothing to show
+                continue
+            box[name] = copy.deepcopy(row.result)
+            known[result_hash(box[name])] = row.id
         return data
+
+    def version_of(self, term_id: str, res) -> int | None:
+        """The version already saved for this result (None if none)."""
+        if not isinstance(res, dict):
+            return None
+        return self.known.get(term_id, {}).get(result_hash(json.loads(json.dumps(res))))
 
 
 def seats_courses(ws: dict) -> set[str]:

@@ -399,3 +399,44 @@ def export_xlsx(s: Session, version_id: int) -> bytes:
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()
+
+
+# ------------------------------------------------------------------ data foundation B5: solves saved as drafts
+
+KEEP_DRAFTS = 10
+SOLVED = ("SOLVED", "SOLVED_TIME_LIMIT")
+
+
+def is_saveable(res) -> bool:
+    """A result worth a version: solved, with a timetable (a failed solve stays in the workspace as it is)."""
+    return isinstance(res, dict) and res.get("status") in SOLVED and bool(res.get("timetable"))
+
+
+def save_auto(s: Session, term_id: str, ws: dict, res: dict, time_limit: float | None = None) -> ScheduleVersion:
+    """Save one solve as a draft (automatically), with its whole answer so the workspace can point to it."""
+    v = save_from_result(s, term_id, ws, result=res, note="saved automatically")
+    v.result = res
+    if time_limit is not None:
+        v.time_limit = time_limit
+    s.flush()
+    return v
+
+
+def version_result(s: Session, version_id: int) -> dict | None:
+    v = s.get(ScheduleVersion, version_id)
+    return v.result if v else None
+
+
+def prune_drafts(s: Session, term_id: str, keep: set[int], limit: int = KEEP_DRAFTS) -> list[int]:
+    """Keep the newest `limit` automatic drafts of the term (and any draft in `keep`: the workspace points to
+    it); delete the older ones. Approved versions, department versions and drafts a person saved by hand (no
+    stored result) are never touched."""
+    drafts = list(s.scalars(select(ScheduleVersion).where(ScheduleVersion.term_id == term_id,
+                                                          ScheduleVersion.status == "draft",
+                                                          ScheduleVersion.origin == "tessera",
+                                                          ScheduleVersion.result.is_not(None))
+                            .order_by(ScheduleVersion.number.desc())))
+    gone = [v.id for v in drafts[limit:] if v.id not in keep]
+    for vid in gone:
+        delete_draft(s, vid)
+    return gone

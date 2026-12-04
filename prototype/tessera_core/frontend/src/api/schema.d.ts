@@ -1535,7 +1535,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Versions */
+        /**
+         * List Versions
+         * @description The term's versions. `in_use`: the timetable in use is this version; `slots`: where the term's
+         *     workspace points to it (result, draft_result, compare.a, compare.b); `has_result`: it can be Used.
+         */
         get: operations["list_versions_api_db_terms__term_id__versions_get"];
         put?: never;
         /**
@@ -1563,6 +1567,27 @@ export interface paths {
          * @description Build a `department` draft version from the term's history.
          */
         post: operations["department_version_api_db_terms__term_id__versions_department_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/db/versions/{version_id}/use": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Use Version
+         * @description Use a saved draft (or an approved version): it becomes the timetable in use, shown on the Timetable
+         *     tab. Only a version of the current term saved with its whole answer (a solve) can be used.
+         */
+        post: operations["use_version_api_db_versions__version_id__use_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5093,6 +5118,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    use_version_api_db_versions__version_id__use_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                version_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workspace"];
                 };
             };
             /** @description Validation Error */

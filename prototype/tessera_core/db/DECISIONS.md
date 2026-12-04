@@ -177,3 +177,15 @@ One line each: the choice, then why. Newest stage last.
 - The faculty file wins while a choice is open: the card shows the faculty value, and the card's newer value waits in `faculty_check` with both dates. An older card value is replaced without a flag; every replacement writes a change_log row (`what` = card).
 - Keeping the card's value updates the person (rank must be a known rank, else 422 and nothing changes); keeping the faculty value only closes the flag. The choice and the person update are saved in ONE transaction with the workspace (`DbStore.save(during=...)`), with who (tab) and when on the card (`faculty_decisions`) and in change_log.
 - Stale fields: `resolve_stale` (api/cards.py) also appends `{field, decision: keep|remove, who, at}` to the card's `stale_decisions` (3 added lines in Mohamad's file).
+
+## Data foundation B5: solve results saved as drafts
+- Every solved result that reaches the workspace (`result`, the assistant's `draft_result`, `compare.a`, `compare.b`) is saved as a Tessera draft `schedule_version` when the entry is saved, in the same transaction; the entry stores `{"$version": id}` in that place and the loader puts the full result back, so every API answer keeps its fields and shape.
+- The whole solver answer is kept in a new nullable column `schedule_version.result` (migration 0012, a plain ADD COLUMN so the approval triggers are not rebuilt); the rows, inputs, seed, time limit and checker are saved as stage 8 already did.
+- A result is recognised by a hash of its JSON: the same answer moved from one place to another (Use A, Use the assistant's draft) or saved again points to the same version; no duplicates.
+- Only solved results with a timetable are saved; a failed solve (no solution, invalid input) stays in the entry as it is. A result the offering can no longer turn into rows is kept in the entry too (savepoint), rather than failing the save.
+- Pruning: after a new automatic draft, only the newest 10 automatic drafts of the term are kept. Never deleted: approved versions, department versions, drafts a person saved by hand (Save version / export without a matching draft), and any draft the entry points to. Each deletion is logged (stage 8 `delete_draft`).
+- A pointer to a version that is gone or belongs to another term reads as "nothing" (null); deleting a draft the workspace still shows is refused (422).
+- `POST /api/db/versions/{id}/use` makes a saved draft (or approved version) of the current term the timetable in use; if it is A or B of the current compare, `compare.used` follows. A version saved without its answer (by hand, department) cannot be used (422).
+- `GET /api/db/terms/{id}/versions` adds `in_use`, `slots` (where the entry points to it) and `has_result` to each row; the old fields are unchanged.
+- Export without a version id reuses the draft already saved for the result on screen; `POST .../versions` (Save version, with a note) still always makes a new version, as before.
+- UI: "Saved drafts" (collapsed) on the Timetable tab: Use, Approve (with a confirm: approval locks it).

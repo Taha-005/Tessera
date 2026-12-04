@@ -14,6 +14,7 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from api import models as m
@@ -367,8 +368,47 @@ def department_version(term_id: str, body: dict | None = None):
 
 @router.get("/terms/{term_id}/versions")
 def list_versions(term_id: str):
+    """The term's versions. `in_use`: the timetable in use is this version; `slots`: where the term's
+    workspace points to it (result, draft_result, compare.a, compare.b); `has_result`: it can be Used."""
+    from db.store import pointers
     with tx() as s:
-        return schedules.list_versions(s, term_id)
+        out = schedules.list_versions(s, term_id)
+        row = dbw.get_entry(s, term_id)
+        ptr = pointers(row.data if row else None)
+        stored = set(s.scalars(select(schedules.ScheduleVersion.id).where(
+            schedules.ScheduleVersion.term_id == term_id, schedules.ScheduleVersion.result.is_not(None)))) if out else set()
+        for v in out:
+            v["slots"] = sorted(k for k, vid in ptr.items() if vid == v["id"])
+            v["in_use"] = ptr.get("result") == v["id"]
+            v["has_result"] = v["id"] in stored
+        return out
+
+
+@router.post("/versions/{version_id}/use", response_model=m.Workspace)
+def use_version(version_id: int, req: Request):
+    """Use a saved draft (or an approved version): it becomes the timetable in use, shown on the Timetable
+    tab. Only a version of the current term saved with its whole answer (a solve) can be used."""
+    from api.routes import _out
+    store = req.app.state.store
+    with errors(), store.lock:
+        term_id, _ = store.current()
+        with tx() as s:
+            v = s.get(schedules.ScheduleVersion, version_id)
+            if v is None or v.term_id != term_id:
+                raise NotFound(f"the current term {term_id} has no version {version_id}")
+            if v.result is None:
+                raise Refused(f"version {v.number} was not saved from a solve here: it can be exported, not used")
+            res = copy.deepcopy(v.result)
+        ws = store.ws
+        ws["result"], ws["explanation"] = res, None
+        cmp_ = ws.get("compare")
+        if cmp_:
+            from db.store import result_hash
+            h = result_hash(res)
+            cmp_["used"] = next((k for k in ("a", "b") if isinstance(cmp_.get(k), dict) and result_hash(cmp_[k]) == h), None)
+            cmp_["shown"] = None
+        store.save()
+        return _out(store)
 
 
 @router.get("/versions/compare")
@@ -392,7 +432,13 @@ def approve_version(version_id: int):
 
 @router.delete("/versions/{version_id}")
 def delete_version(version_id: int):
+    from db.store import pointers
     with tx() as s:
+        v = s.get(schedules.ScheduleVersion, version_id)
+        row = dbw.get_entry(s, v.term_id) if v else None
+        used = sorted(k for k, vid in pointers(row.data if row else None).items() if vid == version_id)
+        if used:
+            raise Refused(f"the term's workspace still shows this draft ({', '.join(used)}): use or solve another first")
         schedules.delete_draft(s, version_id)
         return {"deleted": version_id}
 
@@ -404,7 +450,12 @@ def export_version(term_id: str, req: Request, body: dict | None = None):
     version_id = (body or {}).get("version_id")
     with tx() as s:
         if version_id is None:
-            version_id = schedules.save_from_result(s, term_id, _workspace(req), note="saved by export").id
+            store = req.app.state.store
+            ws = _workspace(req)
+            if store.current()[0] == term_id:   # the result on screen was saved when it was solved: reuse it
+                version_id = store.version_of(schedules.shown_result(ws))
+            if version_id is None:
+                version_id = schedules.save_from_result(s, term_id, ws, note="saved by export").id
         elif s.get(schedules.ScheduleVersion, int(version_id)) is None or \
                 s.get(schedules.ScheduleVersion, int(version_id)).term_id != term_id:
             raise NotFound(f"term {term_id} has no version {version_id}")
