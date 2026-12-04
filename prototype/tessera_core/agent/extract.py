@@ -46,6 +46,10 @@ Rules:
    the solver from each course's "can teach" list, so a note that fixes WHO teaches a section or HOW MANY
    sections someone teaches IS a constraint (fixed_section, teach_count).
 7. Typos are normal ("teache", "dt k"): read them as what they obviously mean.
+8. Never drop a condition or exception ("unless", "except", "if", "only when", "as much as possible"). If the
+   rule types can express it, use them (e.g. "no two sections at the same time unless there are more sections
+   than slots" -> max_parallel with max "auto"). If they can't, make no rule: ask a question that quotes the
+   condition you could not express.
 
 Return ONE JSON object:
 {"constraints": [...],

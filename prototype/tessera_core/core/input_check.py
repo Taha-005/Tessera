@@ -42,7 +42,7 @@ SCHEMAS: dict[str, dict[str, bool]] = {
     "day_balance": {"max_share": True},
 }
 SOFT_ONLY = {"cohort_overlap", "fulltime_first", "day_balance", "spread"}
-HARD_ONLY = {"no_clash_group", "clash_exception", "teach_count", "max_load", "fixed_section", "max_parallel", "allowed_starts"}
+HARD_ONLY = {"no_clash_group", "clash_exception", "teach_count", "max_load", "fixed_section", "allowed_starts"}
 NO_CLASH_MODES = {"every_section", "at_least_one"}
 
 
@@ -169,6 +169,23 @@ def _check_part(p: dict, raw_term: dict, where: str, errors: list[str]) -> None:
         errors.append(f"{where}: starts must be times of the part's format ({', '.join(sorted(grid))}), got {p.get('starts')!r}")
 
 
+def capacity_problems(constraints: list[dict], raw_term: dict) -> list[str]:
+    """Hard max_parallel rules that can't fit: more sections than max x allowed slots. Said before solving
+    (Rules tab, Solve), instead of letting the solve fail."""
+    from core.translate import parallel_capacity
+    out = []
+    for c in constraints:
+        p = c.get("params") or {}
+        if c.get("type") != "max_parallel" or not c.get("hard", True) or not isinstance(p.get("max"), int) \
+                or p["max"] < 1 or p.get("course_id") not in {x["id"] for x in raw_term["courses"]}:
+            continue
+        n, k = parallel_capacity(raw_term, constraints, p["course_id"])
+        if n > p["max"] * k:
+            out.append(f"constraint {c.get('id', '?')}: {p['course_id']} has {n} sections but only {k} slots: at most "
+                       f"{p['max']} at a time can't fit (needs {-(-n // max(k, 1))}); use max \"auto\" or make it a preference")
+    return out
+
+
 def check_constraints(constraints: list[dict], raw_term: dict) -> list[str]:
     errors = []
     courses = {code for c in raw_term.get("courses", []) for code in [c["id"]] + list(c.get("also", []))}
@@ -252,8 +269,8 @@ def check_constraints(constraints: list[dict], raw_term: dict) -> list[str]:
             errors.append(f"{where}: below_number must be a whole number, e.g. 500")
         if t in ("allowed_starts", "spread"):
             _check_part(p, raw_term, where, errors)
-        if t == "max_parallel" and not (isinstance(p.get("max"), int) and p["max"] >= 1):
-            errors.append(f"{where}: max must be a whole number >= 1")
+        if t == "max_parallel" and p.get("max") != "auto" and not (isinstance(p.get("max"), int) and p["max"] >= 1):
+            errors.append(f"{where}: max must be a whole number >= 1 or \"auto\"")
         if t == "max_load" and not (isinstance(p.get("max"), int) and p["max"] >= 0):
             errors.append(f"{where}: max must be a whole number >= 0")
         if t == "fixed_section":
@@ -289,4 +306,4 @@ def check_constraints(constraints: list[dict], raw_term: dict) -> list[str]:
         for pat in p.get("allowed_patterns", []) + ([p["days"]] if p.get("days") else []):
             if not pat or any(d not in DAY_LETTERS for d in pat):
                 errors.append(f"{where}: bad day pattern {pat!r}")
-    return errors
+    return errors or capacity_problems(constraints, raw_term)

@@ -57,7 +57,15 @@ def describe(c: dict) -> str:
         return (f"Spread {p['course_id']} {p['part']} sections evenly over their allowed days and start times "
                 f"(preference, weight {c.get('weight')})")
     if t == "max_parallel":
-        return f"at most {p['max']} section{'s' if p['max'] != 1 else ''} of {p['course_id']} at a time (rooms)"
+        soft = "" if c.get("hard", True) else f" (preference, weight {c.get('weight')})"
+        if p["max"] == "auto":
+            a = c.get("auto")
+            if not a:
+                return f"at most ceil(sections / slots) sections of {p['course_id']} at a time (auto){soft}"
+            n = max(1, -(-a["sections"] // max(a["slots"], 1)))
+            return (f"at most {n} section{'s' if n != 1 else ''} of {p['course_id']} at a time "
+                    f"(auto: {a['sections']} sections / {a['slots']} slots){soft}")
+        return f"at most {p['max']} section{'s' if p['max'] != 1 else ''} of {p['course_id']} at a time (rooms){soft}"
     if t == "max_load":
         return f"{p['instructor_id']} teaches at most {p['max']} classes in total (a shared lecture counts once)"
     if t == "instructor_windows":
