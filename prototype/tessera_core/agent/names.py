@@ -5,7 +5,7 @@ Matching (done by code, before any LLM call):
   exactly, ignoring only case, accents, hyphens/spaces ("Abou-Samra" = "Abou Samra") and titles (dr, prof);
   never by similarity: "same" is not "Sami";
 - a first name alone counts only right after a title ("Dr Sami"); as a lone word it is left as it is
-  ("Sami" in a sentence may be anything); "Sami Haddad" and "Haddad" always count;
+  ("Sami" in a sentence may be anything); "Sami Zorbak" and "Zorbak" always count;
 - a name that matches several professors, or a word after a title (dr X) that matches nobody, is NOT
   sent: it comes back as a question for the person ("Who is 'Rizo'?").
 - names shorter than 3 letters (test ids like "x", "k") are not treated as names.

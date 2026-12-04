@@ -112,9 +112,9 @@ def test_a_possessive_keeps_the_whole_name():
     assert h.mask("Dr Haddad's request") == f"Dr {r}'s request"
 
 
-# Found on a real term: "same" was taken for "Sami" (Haddad, Sami) and the agent asked
-# "What does 'Haddad time' mean?". Names match as whole words, exactly; never by similarity.
-K = Pseudonyms(["Haddad", "Nassar"], {"Haddad": {"last": "Haddad", "first": "Sami"},
+# Found on a real term: "same" was taken for "Sami" (Zorbak, Sami) and the agent asked
+# "What does 'Zorbak time' mean?". Names match as whole words, exactly; never by similarity.
+K = Pseudonyms(["Zorbak", "Nassar"], {"Zorbak": {"last": "Zorbak", "first": "Sami"},
                                      "Nassar": {"last": "Nassar", "first": "Karim"}})
 NOTE = "for ece 321L no two sections can be given at the same time as there is only one room"
 
@@ -122,7 +122,7 @@ NOTE = "for ece 321L no two sections can be given at the same time as there is o
 def test_a_word_close_to_a_name_stays_unchanged():
     assert K.mask(NOTE) == NOTE and K.scan(NOTE) == [] and K.leaks(NOTE) == []
     assert K.mask("same time") == "same time"
-    assert K.mask("Haddads and Nassars") == "Haddads and Nassars"  # whole words only
+    assert K.mask("Zorbaks and Nassars") == "Zorbaks and Nassars"  # whole words only
 
 
 def test_a_lone_first_name_stays_unchanged():
@@ -131,10 +131,10 @@ def test_a_lone_first_name_stays_unchanged():
 
 
 def test_last_name_full_name_and_title_are_masked():
-    k = K.code["Haddad"]
-    assert K.mask("Dr Haddad") == f"Dr {k}"
-    assert K.mask("Haddad") == k
-    assert K.mask("Sami Haddad") == k
-    assert K.mask("Haddad Sami teaches TR") == f"{k} teaches TR"
+    k = K.code["Zorbak"]
+    assert K.mask("Dr Zorbak") == f"Dr {k}"
+    assert K.mask("Zorbak") == k
+    assert K.mask("Sami Zorbak") == k
+    assert K.mask("Zorbak Sami teaches TR") == f"{k} teaches TR"
     assert K.mask("Prof. Sami prefers mornings") == f"Prof. {k} prefers mornings"
-    assert K.mask("dr KARAKÍ only MWF") == f"dr {k} only MWF"  # case and accents are folded
+    assert K.mask("dr ZORBÁK only MWF") == f"dr {k} only MWF"  # case and accents are folded
