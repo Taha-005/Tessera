@@ -123,6 +123,8 @@ Tests: `.venv\Scripts\python -m pytest -q tests` (215 pass, fake LLM; frontend `
   assistant's add_rule fills the card instead (`api/cards.py` card_patch), and older rules get "move to card" on
   the card. Rules the card can't hold ("not before 10") stay rules. edit_card also takes rank/employment sent
   inside fields ("Eid is full time" was refused), and the professor read shows rank and employment.
+- **Assistant proposals start unticked** (2026-12-05): a person ticks each change to apply; with more than one,
+  "Tick all (n)" at the bottom ticks every change that can be applied ("Untick all" clears them).
 
 - **Department feedback** (2026-12-03):
   - **Take rates:** off (`TAKE_RATES = False`; the column is hidden, the code and tests are kept).
