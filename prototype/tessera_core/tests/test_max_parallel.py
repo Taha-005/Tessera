@@ -116,12 +116,15 @@ def test_auto_text():
     assert "(auto)" in describe(r)
 
 
-def test_the_unless_note_becomes_auto_not_max_1():
+def test_the_unless_note_is_told_to_fill_every_slot_first():
+    # "unless there are more sections than slots" = every slot used before any gets a second section:
+    # count per slot floor..ceil, not max "auto" (which allows empty slots next to doubled ones).
     raw = term(2)
     raw["courses"][0]["id"] = "EECE 321L"
     raw["courses"][0]["sections"] = [{"id": f"EECE 321L-{i}"} for i in (1, 2)]
-    llm = FakeLLM([{"constraints": [{**c("max_parallel", course_id="EECE 321L", max="auto"), "source": AUTO_NOTE}]}])
+    want = {"course_id": "EECE 321L", "part": "lab", "per": "slot", "min": "floor(sections/slots)", "max": "ceil(sections/slots)"}
+    llm = FakeLLM([{"constraints": [{**c("count", **want), "source": AUTO_NOTE}]}])
     ex = extract(AUTO_NOTE, raw, llm)
-    assert not ex["rejected"] and ex["constraints"][0]["params"] == {"course_id": "EECE 321L", "max": "auto"}
     system = llm.calls[0][1][0]["content"]
-    assert "Never drop a condition or exception" in system and 'max "auto"' in system
+    assert "Never drop a condition or exception" in system
+    assert "floor(sections/slots)" in system and '-> max_parallel with max "auto"' not in system
