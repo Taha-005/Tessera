@@ -323,11 +323,40 @@ def commit() -> str:
         return "unknown"
 
 
+# The final case, declared in eval/README.md ("Final case") on 2026-12-04, before any run on it. It is run once, at
+# the end, on a committed version, with --final; every other run of it is refused.
+FINAL_CASES = ("Spring 2025-26",)
+
+
+def term_key(label: str) -> tuple[int, int]:
+    """'Fall 2024-25' -> (2024, 0), 'Spring 2024-25' -> (2024, 1): the order terms happen in."""
+    import re
+    m = re.fullmatch(r"\s*(Fall|Spring|Summer)\s+(\d{4})-\d{2}\s*", label)
+    if not m:
+        raise SystemExit(f"cannot read the term {label!r} (expected e.g. 'Spring 2025-26')")
+    return int(m.group(2)), ("Fall", "Spring", "Summer").index(m.group(1))
+
+
+def check_case(term: str, baseline: dict | None, final: bool, version: str) -> None:
+    """Refuse a run that could leak the answer or spend the final case early."""
+    if baseline:
+        if term not in (baseline.get("held_out") or []):
+            raise SystemExit(f"the baseline was not built with {term!r} held out: refusing (no leakage)")
+        later = [t for t in baseline.get("terms") or [] if term_key(t) >= term_key(term)]
+        if later:
+            raise SystemExit(f"the baseline uses {later}, not earlier than {term!r}: refusing (no future data)")
+    if term in FINAL_CASES and not final:
+        raise SystemExit(f"{term!r} is the declared final case: it is run once, at the end, with --final")
+    if final and term not in FINAL_CASES:
+        raise SystemExit(f"--final is only for the declared final case(s): {FINAL_CASES}")
+    if final and (version.endswith("+uncommitted") or version == "unknown"):
+        raise SystemExit("the final run needs a committed version (no uncommitted changes), so it can be reproduced")
+
+
 def evaluate(a) -> dict:
     plan = plan_from_workbook(a.workbook, a.season)
     baseline = __import__("json").loads(a.baseline.read_text(encoding="utf-8")) if a.baseline else None
-    if baseline and a.term_label not in (baseline.get("held_out") or []):
-        raise SystemExit(f"the baseline was not built with {a.term_label!r} held out: refusing (no leakage)")
+    check_case(a.term_label, baseline, a.final, commit())
     faculty = faculty_rows(a.faculty)
     runs, private, freed = [], [], {}
     # the department's real timetable, scored once with the same code (only defined for the "times" build)
@@ -352,7 +381,7 @@ def evaluate(a) -> dict:
                     print(f"{task:5} {mode:14} limit={limit:<5} seed={seed} {s['status']:17} {secs:7.1f}s "
                           f"overlaps={s.get('overlapping_section_pairs')} prefs={s.get('preferences_met')}/"
                           f"{s.get('preferences')}", flush=True)
-    return {"term": a.term_label, "season": a.season, "commit": commit(),
+    return {"term": a.term_label, "season": a.season, "commit": commit(), "final": a.final,
             "inputs": {"target": [a.target.name, sha(a.target)], "previous": [a.previous.name, sha(a.previous)],
                        "workbook": [a.workbook.name, sha(a.workbook)],
                        "baseline": [a.baseline.name, sha(a.baseline)] if a.baseline else None,
@@ -376,6 +405,7 @@ def main(argv=None) -> int:
     ap.add_argument("--modes", nargs="+", default=["students", "students_profs"])
     ap.add_argument("--limits", nargs="+", type=float, default=[120])
     ap.add_argument("--seeds", nargs="+", type=int, default=[1, 2, 3])
+    ap.add_argument("--final", action="store_true", help="the one run of the declared final case (eval/README.md)")
     ap.add_argument("--private-out", type=Path, required=True, help="full scores (with names): OUTSIDE the repo")
     ap.add_argument("--public-out", type=Path, required=True, help="totals only, safe to commit (reports/...)")
     a = ap.parse_args(argv)
