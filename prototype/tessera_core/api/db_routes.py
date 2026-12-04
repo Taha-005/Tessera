@@ -5,21 +5,25 @@ Errors: a refused value -> 422 with the reason, an unknown record -> 404.
 
 from __future__ import annotations
 
+import copy
+import json
+import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
-
-import copy
 from urllib.parse import quote
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 from sqlalchemy.exc import IntegrityError
 
 from db import documents as docs
 from db import catalogue, changes, history, imports, llm_log, planning, schedules
+from db import workspace as dbw
 from db import reference as ref
 from db.engine import ensure_ready, transaction
 from db.errors import NotFound, Refused
+from db.store import REQUEST, RequestInfo
+from db.workspace import Stale
 
 router = APIRouter(prefix="/api/db", tags=["database"])
 
@@ -28,6 +32,8 @@ router = APIRouter(prefix="/api/db", tags=["database"])
 def errors() -> Iterator[None]:
     try:
         yield
+    except Stale as e:
+        raise HTTPException(409, str(e)) from None
     except NotFound as e:
         raise HTTPException(404, str(e)) from None
     except Refused as e:
@@ -47,10 +53,13 @@ def tx():
 
 
 @router.get("/terms")
-def list_terms():
+def list_terms(req: Request):
+    """Every term, oldest first; `current` marks the one the app shows, `has_workspace` the ones with an entry."""
+    current, _ = req.app.state.store.current()
     with tx() as s:
         return [{"id": t.id, "name": t.name, "season": t.season, "academic_year": t.academic_year,
-                 "status": t.status, "approved_version_id": t.approved_version_id} for t in ref.list_terms(s)]
+                 "status": t.status, "approved_version_id": t.approved_version_id, "current": t.id == current,
+                 "has_workspace": dbw.has_entry(s, t.id)} for t in ref.list_terms(s)]
 
 
 @router.post("/terms")
@@ -59,6 +68,54 @@ def add_term(body: dict):
         t = ref.add_term(s, str(body.get("season", "")), str(body.get("academic_year", "")),
                          str(body.get("status") or "planning"))
         return {"id": t.id, "name": t.name}
+
+
+@router.get("/settings")
+def app_settings(req: Request):
+    """What the header needs: the deployment mode (`local` / `cloud`) and the current term."""
+    term, version = req.app.state.store.current()
+    with tx() as s:
+        t = ref.get_term(s, term)
+        return {"mode": req.app.state.mode, "current_term": {"id": t.id, "name": t.name}, "version": version}
+
+
+@router.put("/terms/current")
+def set_current_term(body: dict, req: Request):
+    """Switch the term the app shows and edits (refused while a solve or a card reading runs)."""
+    with errors():
+        req.app.state.store.switch(str(body.get("term_id", "")).strip())
+    term, version = req.app.state.store.current()
+    return {"id": term, "version": version}
+
+
+@router.get("/terms/{term_id}/export-file")
+def export_workspace_file(term_id: str, req: Request):
+    """The term's workspace entry as a JSON file (a backup; solver results included in full)."""
+    with errors():
+        ensure_ready()
+        data, version = req.app.state.store.entry_for(term_id)
+    if data is None:
+        raise HTTPException(404, f"term {term_id} has no workspace yet")
+    return Response(json.dumps(data, indent=1), media_type="application/json",
+                    headers={"Content-Disposition": f'attachment; filename="workspace_{term_id}_v{version}.json"'})
+
+
+@router.post("/terms/{term_id}/import-file")
+async def import_workspace_file(term_id: str, req: Request, file: UploadFile = File(...), replace: bool = False,
+                                confirm_no_real_data: bool = False):
+    """Load a workspace JSON file into a term with no entry yet (or replace its entry with replace=true).
+    In cloud mode the file must hold fake data only: confirm_no_real_data=true is required."""
+    if req.app.state.mode == "cloud" and not confirm_no_real_data:
+        raise HTTPException(422, "Cloud: fake data only. Confirm the file holds no real data (confirm_no_real_data=true).")
+    raw = await file.read()
+    try:
+        data = json.loads(raw.decode("utf-8-sig"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as e:
+        raise HTTPException(422, f"this file is not JSON: {e}") from None
+    with errors():
+        ensure_ready()
+        version = req.app.state.store.put_entry(term_id, data, replace)
+    return {"term_id": term_id, "version": version, "replaced": replace}
 
 
 @router.get("/ranks")
@@ -272,3 +329,44 @@ def llm_metrics(term_id: str | None = None):
     """Cost and calls per term and step, average and slowest seconds per step, failure and retry rates."""
     with tx() as s:
         return llm_log.metrics(s, term_id)
+
+
+# ------------------------------------------------------------------ workspace version (every /api request)
+
+
+WRITES = ("POST", "PUT", "PATCH", "DELETE")
+
+
+async def workspace_headers(request: Request, call_next):
+    """Stale saves are refused: a write carrying X-Workspace-Version (and X-Workspace-Term) older than a save
+    made by another tab answers 409 before anything runs; every /api answer carries the current term's
+    X-Workspace-Version and X-Workspace-Term. /api/db/... writes are not checked here (they do not edit the
+    workspace; import-file and start-from check the entry themselves)."""
+    path = request.url.path
+    if not path.startswith("/api/"):
+        return await call_next(request)
+    store = request.app.state.store
+    h = request.headers
+    seen = h.get("x-workspace-version")
+    check = request.method in WRITES and not path.startswith("/api/db/")
+    info = RequestInfo(client=h.get("x-tessera-client") or f"anon-{uuid.uuid4().hex[:8]}",
+                       seen=int(seen) if check and seen and seen.isdigit() else None,
+                       term=(h.get("x-workspace-term") or None) if check else None)
+    token = REQUEST.set(info)
+    try:
+        why = store.stale(info)
+        if why:
+            return _versioned(JSONResponse({"detail": why}, status_code=409), store)
+        return _versioned(await call_next(request), store)
+    finally:
+        REQUEST.reset(token)
+
+
+def _versioned(response, store):
+    try:
+        term, version = store.current()
+    except Exception:  # noqa: BLE001 - a broken database must not hide the answer itself
+        return response
+    response.headers["X-Workspace-Version"] = str(version)
+    response.headers["X-Workspace-Term"] = term
+    return response

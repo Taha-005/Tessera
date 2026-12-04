@@ -29,7 +29,7 @@ function GroupsButton() {
 }
 
 export function NotesPanel({ ws }: { ws: Workspace }) {
-  const change = useChange()
+  const change = useChange('notes')
   const read = useChange()
   const draft = useDraft(ws.notes, (notes, done) => change.mutate(() => api.PUT('/api/notes', { body: { notes } }), { onSettled: done }))
   const text = draft.value

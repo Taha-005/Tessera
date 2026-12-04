@@ -551,3 +551,28 @@ LOG_TRIGGERS = [
     f"""CREATE TRIGGER {t}_add_only_{op.lower()} BEFORE {op} ON {t}
        BEGIN SELECT RAISE(ABORT, '{t} is add-only: rows cannot be changed or deleted'); END"""
     for t in ("change_log", "llm_call") for op in ("UPDATE", "DELETE")]
+
+
+# ------------------------------------------------------------------ data foundation B1: the workspace in the database
+
+
+class Workspace(Base):
+    """A term's working copy: exactly the app's workspace dict as JSON (solver results are pointers to
+    schedule_version drafts, resolved when it is read). `version` goes up by one on every save."""
+
+    __tablename__ = "workspace"
+    term_id: Mapped[str] = mapped_column(ForeignKey("term.id"), primary_key=True)
+    data: Mapped[dict] = mapped_column(JSON, nullable=False)
+    version: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("1"))
+    updated_at: Mapped[str] = mapped_column(Text, nullable=False)
+    updated_by: Mapped[int | None] = mapped_column(ForeignKey("user.id"))
+    __table_args__ = (CheckConstraint("version >= 1", name="version"),)
+
+
+class AppSetting(Base):
+    """App-wide settings: exactly one row (id = 1). current_term_id = the term the app shows and edits."""
+
+    __tablename__ = "app_setting"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    current_term_id: Mapped[str | None] = mapped_column(ForeignKey("term.id"))
+    __table_args__ = (CheckConstraint("id = 1", name="one_row"),)

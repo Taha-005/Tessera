@@ -1,6 +1,6 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { api, type Workspace } from './api/client'
+import { api, errorText, type Workspace } from './api/client'
 import { OfferingPanel } from './components/Offering'
 import { PlanningTab, SeatsTable } from './components/Planning'
 import { NotesPanel, RulesPanel } from './components/Rules'
@@ -8,7 +8,7 @@ import { ProfessorsTab } from './components/Professors'
 import { SolvePanel, shownResult } from './components/Solve'
 import { Timetable } from './components/Timetable'
 import { AssistantPanel, DraftBanner } from './components/Assistant'
-import { AssistantProvider, ConfirmProvider, useAssistant, useChange, useConfirm, useStatus, useWorkspace } from './state'
+import { AssistantProvider, ConfirmProvider, sync, useAssistant, useChange, useConfirm, useStale, useStatus, useWorkspace } from './state'
 
 export default function App() {
   return (
@@ -26,6 +26,7 @@ function Shell() {
   return (
     <div className="flex h-full flex-col">
       <Header ws={ws.data} />
+      <Banners />
       <div className="border-b border-line bg-strip px-4 py-2 text-[13px]">
         <span className="text-link">Scheduling</span>
         <span className="mx-2 text-[#999]">•</span>
@@ -74,6 +75,7 @@ function Header({ ws }: { ws?: Workspace }) {
         <span className="text-[12px] text-white/75">EECE course scheduling</span>
       </div>
       <div className="flex items-center gap-2 text-[12px]">
+        <TermPicker />
         <button className={`h-7 rounded-[3px] border border-white/40 px-3 ${assistant.open ? 'bg-white text-brand' : 'hover:bg-white/10'}`}
           onClick={() => (assistant.open ? assistant.close() : assistant.show())}>Assistant</button>
         <select
@@ -91,6 +93,66 @@ function Header({ ws }: { ws?: Workspace }) {
         </button>
       </div>
     </header>
+  )
+}
+
+type AppSettings = { mode: 'local' | 'cloud'; current_term: { id: string; name: string }; version: number }
+type TermRow = { id: string; name: string; current: boolean; has_workspace: boolean }
+
+function useAppSettings() {
+  return useQuery({ queryKey: ['app-settings'],
+    queryFn: async () => (await api.GET('/api/db/settings')).data as AppSettings | undefined ?? null })
+}
+
+/** The term the app shows and edits (stored in the database, the same for every window). */
+function TermPicker() {
+  const qc = useQueryClient()
+  const confirm = useConfirm()
+  const terms = useQuery({ queryKey: ['terms'], queryFn: async () => ((await api.GET('/api/db/terms')).data ?? []) as TermRow[] })
+  const [error, setError] = useState<string | null>(null)
+  const current = terms.data?.find((t) => t.current)
+  const pick = async (id: string) => {
+    const t = terms.data?.find((x) => x.id === id)
+    if (!t || t.current) return
+    if (!(await confirm(`Switch to ${t.name}?`, <>Every window of the app then shows {t.name}.{t.has_workspace ? '' : ' It has no workspace yet: it starts empty.'}</>, 'Switch term'))) return
+    const { data, error: err } = await api.PUT('/api/db/terms/current', { body: { term_id: id } })
+    if (!data) { setError(errorText(err)); return }
+    const d = data as { id: string; version: number }
+    setError(null)
+    sync.switched(d.id, d.version)
+    await qc.invalidateQueries()
+  }
+  if (!terms.data?.length) return null
+  return (
+    <label className="flex items-center gap-1" title={error ?? 'The term every window shows'}>
+      <span className="text-white/75">Term</span>
+      <select className="h-7 rounded-[3px] border border-white/40 bg-white/10 px-2 text-white" value={current?.id ?? ''}
+        onChange={(e) => pick(e.target.value)} aria-label="Term">
+        {terms.data.map((t) => <option key={t.id} value={t.id} className="text-ink">{t.name} ({t.id})</option>)}
+      </select>
+      {error && <span className="text-[#ffd7d7]">{error}</span>}
+    </label>
+  )
+}
+
+/** Cloud mode (fake data only, always shown) and "reload": someone else changed this term. */
+function Banners() {
+  const settings = useAppSettings()
+  const stale = useStale()
+  return (
+    <>
+      {settings.data?.mode === 'cloud' && (
+        <div className="border-b border-[#e0b400] bg-[#fff6cc] px-4 py-1 text-[12px] font-semibold text-[#6b5300]" role="status">
+          Cloud: fake data only
+        </div>
+      )}
+      {stale && (
+        <div className="flex items-center gap-3 border-b border-brand/30 bg-[#fff4f4] px-4 py-1.5 text-[12px] text-brand" role="alert">
+          <span>{stale.replace(/; reload$/, '')}. Your last change was not saved.</span>
+          <button className="btn h-6" onClick={() => window.location.reload()}>Reload</button>
+        </div>
+      )}
+    </>
   )
 }
 
@@ -148,7 +210,7 @@ function TimeLimit({ ws }: { ws: Workspace }) {
       <select
         className="field"
         value={ws.settings.time_limit}
-        onChange={(e) => change.mutate(() => api.PUT('/api/settings', { body: { time_limit: Number(e.target.value) } }))}
+        onChange={(e) => change.mutate(() => api.PUT('/api/settings', { body: { time_limit: Number(e.target.value), solve_mode: ws.settings.solve_mode } }))}
       >
         {[10, 30, 60, 120, 300].map((s) => <option key={s} value={s}>{s} s</option>)}
       </select>

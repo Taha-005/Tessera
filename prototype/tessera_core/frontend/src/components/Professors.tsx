@@ -104,7 +104,8 @@ function ProfCard({ ws, name, rank, employment, card }: { ws: Workspace; name: s
   const change = useChange()
   const f = card.fields
   const assistant = useAssistant()
-  const draft = useDraft(card.notes, (n, done) => change.mutate(() => api.PUT('/api/cards/{name}', { params: { path: { name } }, body: { notes: n } }), { onSettled: done }))
+  const autosave = useChange(`card-notes:${name}`)
+  const draft = useDraft(card.notes, (n, done) => autosave.mutate(() => api.PUT('/api/cards/{name}', { params: { path: { name } }, body: { notes: n } }), { onSettled: done }))
   const set = (fields: Fields) => change.mutate(() => api.PUT('/api/cards/{name}', { params: { path: { name } }, body: { fields } }))
   const teaches = ws.courses.filter((c) => c.pool?.includes(name)).map((c) => c.id)
   const setTeach = (list: string[]) => change.mutate(() => api.PUT('/api/cards/{name}', { params: { path: { name } }, body: { can_teach: list } }))
@@ -221,7 +222,7 @@ function ProfCard({ ws, name, rank, employment, card }: { ws: Workspace; name: s
           </Row>
         </div>
       </div>
-      {change.isError && <div className="border-t border-line bg-[#fff4f4] px-3 py-1 text-brand">{change.error.message}</div>}
+      {(change.error ?? autosave.error) && <div className="border-t border-line bg-[#fff4f4] px-3 py-1 text-brand">{(change.error ?? autosave.error)?.message}</div>}
     </div>
   )
 }

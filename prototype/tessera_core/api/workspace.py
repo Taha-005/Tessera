@@ -239,6 +239,7 @@ def view(ws: dict) -> dict:
     """The workspace plus what the UI needs computed (plain-English rules, problems, usage counts)."""
     out = copy.deepcopy(ws)
     out.pop("counters", None)
+    out["version"] = getattr(ws, "db_version", None)  # the stored entry's version (db/store.py), not the format
     rules = []
     for r in ws["rules"]:
         rules.append({**r, "text": describe(core_rule(r)), "problems": rule_problems(r, ws)})

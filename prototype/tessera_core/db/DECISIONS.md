@@ -119,3 +119,27 @@ One line each: the choice, then why. Newest stage last.
 - First pass: nothing pushed, no PR (the hard rules said not to); both were done later when asked explicitly.
 - Commit author for this branch: "Claude <noreply@anthropic.com>" (local git config only), so no personal address goes into the history.
 - One example name in a docstring (`'Rizzo A.'`, already used in `agent/names.py`) was replaced by an invented one in new code.
+
+## Part D: CI for the prototype (PR 3)
+- CI uses Node 22, not 20: `npm test` runs `.ts` test files directly (Node 22.18+) and Vite 8 needs Node 20.19+ / 22.12+, so Node 20 fails the test step.
+- The Alembic step is a TODO comment on `main` (no `db/` there yet) and switched on in the data-foundation branch.
+- `TESSERA_DB` / `TESSERA_FILES` in CI point outside the checkout, so no `.db` file can appear in the tree.
+- Decision records under `docs/` that name files of the removed `backend/` scaffold are kept as history; the root README says so.
+
+## Data foundation B1: the workspace in the database
+- `workspace.version` counts saves (1 on the first); the old `"version": 1` inside the workspace dict (a format number nobody reads) stays in the stored JSON untouched, and the API's `version` field now carries the entry's save count.
+- The store keeps one in-memory copy of the current term's entry (one process, as the app runs today); a save from another process is still caught by `UPDATE ... WHERE version = read` and refused, and the copy reloads.
+- Stale check: a write is refused (409) only if ANOTHER tab saved after the version it sent. Tabs name themselves with `X-Tessera-Client` (random per page load); saves made outside a request (background card reading) never count. Without this, a page's own background job or its own overlapping saves would give it a 409.
+- A page also sends `X-Workspace-Term`: a write from a page that still shows another term (switched in another window) is refused with 409, never written into the new current term.
+- `/api/db/...` writes are not version-checked by the middleware (they do not edit the workspace); import-file refuses to overwrite an entry without `replace=true` instead.
+- Every workspace save writes one change_log row (`what` = workspace, before/after = versions, `changed` = top-level keys that changed), not the whole entry: an autosave every pause in typing would otherwise copy the entry each time.
+- First start on an empty database: the current term is the term of today's date (Aug-Dec fall, Jan-May spring, Jun-Jul summer), created if missing, so the app opens on something; the picker changes it.
+- The term cannot be switched (or replaced by an import) while a solve or a card reading runs (422): those jobs write into the store they started on.
+- `create_app(workspace_path)` keeps its parameter so callers (tests) need no change, but ignores it: the app never reads or writes workspace.json. `Store` stays in `api/workspace.py` for `tests/test_slots.py`.
+- Every test runs on its own database copy (autouse fixture in `tests/conftest.py`), so no test can touch the real `TESSERA_DB`; all existing API tests now run against the database store unchanged.
+- `TESSERA_MODE` other than `local` / `cloud` stops the app from starting (a typo must not silently mean local).
+- Export-file returns the entry as the app holds it (solver results in full), so a backup restores on any database.
+- The import script creates the term if missing, refuses a term that has an entry unless `--replace`, reads the source with `read_text` only, and matches instructors by the entry's `people` map (last, first) first, then by `match_person`.
+- Frontend: only the boxes that save while typing (notes, card notes, the offering) go through the one-save-in-flight queue with latest-pending-only per box; clicks (Solve, Read notes, imports) run as before, so a 30-300 s solve never holds back typing. They cannot conflict with each other because the backend never counts a tab's own saves.
+- The page takes the version from every successful answer and only moves it forward (an old answer arriving late cannot move it back); it never takes it from a 409 (that would let the next save overwrite the other change).
+- The time-limit picker now sends the current `solve_mode` too: the regenerated types showed it is required, and without it a time-limit change silently reset the solve mode.
