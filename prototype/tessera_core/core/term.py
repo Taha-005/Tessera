@@ -68,6 +68,7 @@ class Meeting:
     candidates: list[str] = field(default_factory=list)  # who may teach it; 2+ = the solver chooses
     follows: str | None = None   # a non-main part taught by "the section's instructor": same choice as this
     needs_teacher: bool = False  # a lecture with nobody who can teach it: scheduled, flagged "no teacher"
+    fixed: bool = False          # a lab with fixed start times: its cohort overlaps are accepted exceptions
 
 
 @dataclass
@@ -122,12 +123,15 @@ def components(course: dict) -> list[dict]:
     return out
 
 
-def options_for(slot_kinds: list[str], kinds: dict) -> list[TimeOption]:
+def options_for(slot_kinds: list[str], kinds: dict, starts: list[str] | None = None) -> list[TimeOption]:
+    """Every (days, start) the part's slot kinds allow; `starts` (the part's own allowed starts) narrows it."""
     opts: list[TimeOption] = []
     for k in slot_kinds:
         sk = kinds[k]
         for pattern in sk["day_patterns"]:
             for s in sk["starts"]:
+                if starts is not None and s not in starts:
+                    continue
                 o = TimeOption(pattern, to_min(s), to_min(s) + sk["minutes"])
                 if o not in opts:
                     opts.append(o)
@@ -150,7 +154,7 @@ def load_term(source: str | Path | dict) -> Term:
         pool = list(dict.fromkeys(c.get("pool") or []))
         main_of: dict[str, Meeting] = {}  # section -> its main meeting (teaching unit)
         for i, comp in enumerate(comps):
-            opts = options_for(comp["slot_kinds"], kinds)
+            opts = options_for(comp["slot_kinds"], kinds, comp.get("starts"))
             attending = [sid for sid, s in secs.items() if comp["name"] in s.get("parts", [comp["name"]])]
             groups = comp.get("groups") or [[sid] for sid in attending]
             for g in groups:
@@ -177,7 +181,8 @@ def load_term(source: str | Path | dict) -> Term:
                 else:
                     cands = [first["instructor"]] if first.get("instructor") else []
                 m = Meeting(mid, c["id"], comp["kind"], comp["name"], i == 0, list(g),
-                            cands[0] if len(cands) == 1 else None, list(opts), cands, follows, needs)
+                            cands[0] if len(cands) == 1 else None, list(opts), cands, follows, needs,
+                            comp["kind"] == "lab" and comp.get("starts") is not None)
                 meetings.append(m)
                 if i == 0:
                     for sid in g:
@@ -185,7 +190,7 @@ def load_term(source: str | Path | dict) -> Term:
                 for sid in g:
                     mine[sid].append(mid)
         main = comps[0]
-        main_opts = options_for(main["slot_kinds"], kinds)
+        main_opts = options_for(main["slot_kinds"], kinds, main.get("starts"))
         for s in c["sections"]:
             sections.append(Section(s["id"], c["id"], main["kind"], s.get("instructor"), list(main_opts),
                                     mine[s["id"]]))

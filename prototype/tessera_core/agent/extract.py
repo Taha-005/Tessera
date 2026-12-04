@@ -22,7 +22,7 @@ Constraint types (use ONLY these; params exactly as listed):
     "dr X comes TR", "X teaches MWF only", "X not on Fridays" -> allowed_patterns ["MTWR"]
 - instructor_time_window: {"instructor_id", "earliest"?: "HH:MM", "latest"?: "HH:MM", "days"?: "F"}
     earliest = meetings start at/after; latest = meetings end by. "days" limits the window to those days.
-- component_time_window: {"component", "course_id"?, "earliest"?, "latest"?}
+- component_time_window: {"component", "course_id"?, "earliest"?, "latest"?, "below_number"?}  (below_number 500 = courses numbered under 500)
     "no lectures after 4" -> component "lecture", latest "16:00"
 - course_days: {"course_id", "allowed_patterns", "component"?}
     applies to the course's lecture by default; give "component": "lab" only if the note is about its labs.
@@ -38,6 +38,10 @@ Constraint types (use ONLY these; params exactly as listed):
 - max_load: {"instructor_id", "max": N}   (HARD only)
     "X can't teach more than 3 classes" -> max 3. Counts taught meetings (a shared lecture once, labs 0).
 - instructor_blocked: {"instructor_id", "days": "MW", "start": "HH:MM", "end": "HH:MM"}
+- instructor_windows: {"instructor_id", "windows": [{"days": "TR", "start": "HH:MM", "end": "HH:MM"}, ...]}
+    available slots: each class they teach must fit entirely inside ONE window.
+    "X gives TR only, 9:30 till 10:45 or 2 till 3:15" -> windows [{"days": "TR", "start": "09:30", "end": "10:45"},
+    {"days": "TR", "start": "14:00", "end": "15:15"}]
     a busy time: "X has a meeting Mondays 2-4" -> days "M", start "14:00", end "16:00". Hard or soft.
 - fixed_section: {"section_id", "instructor_id"}   (HARD only)
     "X teaches 310 section 2" -> section_id from KNOWN section ids (e.g. "EECE 310-2").

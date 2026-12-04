@@ -14,6 +14,9 @@ import io
 import json
 import os
 import re
+import time
+
+from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
@@ -24,6 +27,7 @@ from agent.extract import extract
 from agent.llm import LLMError, load_env
 from agent.names import PrivateLLM, Pseudonyms
 from api import models as m
+from api.defaults import applies, summary, targets
 from api.workspace import (
     EXAMPLES, ROOT, Store, add_usage, approved, core_rule, empty, next_id, normalize_offering, now,
     rule_problems, same_rule, term_errors, term_raw, view,
@@ -64,6 +68,28 @@ def status():
     load_env()
     return {"llm_configured": bool(os.environ.get("OPENROUTER_API_KEY")),
             "model": os.environ.get("OPENROUTER_MODEL") or None}
+
+
+def _commit() -> dict:
+    """The git commit this backend runs (read once at start), and whether the code had local changes."""
+    import subprocess
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    try:
+        sha = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=root, capture_output=True, text=True, timeout=5).stdout.strip()
+        dirty = bool(subprocess.run(["git", "status", "--porcelain", "--", "api", "core", "agent"], cwd=root,
+                                    capture_output=True, text=True, timeout=5).stdout.strip())
+    except Exception:  # no git: still answer
+        sha, dirty = "", False
+    return {"commit": sha or "unknown", "dirty": dirty}
+
+
+_BUILD = {**_commit(), "started_at": now()}
+
+
+@router.get("/health")
+def health() -> dict[str, Any]:
+    """Liveness plus which code is running: the git commit (short), local changes, and start time."""
+    return {"ok": True, **_BUILD}
 
 
 @router.get("/workspace", response_model=m.Workspace)
@@ -407,6 +433,8 @@ def _validated(body: m.RuleIn, rid: str, ws: dict) -> dict:
             "source": (body.source or "").strip() or "added by hand"}
     if not body.hard:
         rule["weight"] = body.weight
+    if body.scope:
+        rule["scope"] = body.scope
     errs = rule_problems(rule, ws)
     if errs:
         raise HTTPException(422, {"errors": errs})
@@ -466,6 +494,8 @@ def delete_rule(rid: str, req: Request):
     with s.lock:
         before = len(s.ws["rules"])
         gone = next((r for r in s.ws["rules"] if r["id"] == rid), None)
+        if gone and gone.get("origin") == "defaults":
+            raise HTTPException(400, "This is a department default: edit it, or turn it off with Reject, instead.")
         if gone and gone.get("card"):  # deleting a card rule clears that field on the card
             cd = s.ws.get("cards", {}).get(gone["card"])
             if cd:
@@ -490,29 +520,58 @@ def put_relaxed(body: m.RelaxedIn, req: Request):
 # ------------------------------------------------------------------ solve / explain / fix
 
 
-def _solve(s: Store, mode: str) -> dict:
+def _inputs(ws: dict) -> tuple[dict, list[dict], list[str], list[str]]:
+    """(term, rules, skipped default ids, full-timers whose target is an estimate) for a solve."""
+    if not ws["courses"]:
+        raise HTTPException(400, "Add at least one course before solving.")
+    errs = term_errors(ws)
+    if errs:
+        raise HTTPException(422, {"errors": errs})
+    offered = {c["id"] for c in ws["courses"]}
+    use = [r for r in approved(ws) if applies(r, offered)]
+    skipped = [r["id"] for r in approved(ws) if r not in use]
+    tg, estimated = targets(ws)
+    rules = []
+    for r in use:
+        c = core_rule(r)
+        if c["type"] == "fulltime_first":
+            c = {**c, "params": {"targets": {n: t for n, t in tg.items() if t}}}
+        rules.append(c)
+    return copy.deepcopy(term_raw(ws)), rules, skipped, estimated
+
+
+def _run_solve(ws_term: dict, rules: list[dict], mode: str, limit: float, relaxed: list[str],
+               start: dict | None = None) -> dict:
+    if mode in ("weights", "students", "students_profs"):
+        res = solve(ws_term, rules, time_limit=limit, mode=mode, start=start)
+        res["mode"] = mode
+    else:
+        res = solve_preferences_first(ws_term, rules, relaxed, time_limit=limit)
+    return res
+
+
+def _solve(s: Store, mode: str, into: str = "result") -> dict:
+    """Solve and store the answer in ws[into]: "result", or "draft_result" for the assistant (never replaces the timetable)."""
     with s.lock:
         ws = s.ws
-        if not ws["courses"]:
-            raise HTTPException(400, "Add at least one course before solving.")
-        errs = term_errors(ws)
-        if errs:
-            raise HTTPException(422, {"errors": errs})
-        term = copy.deepcopy(term_raw(ws))
-        rules = [core_rule(r) for r in approved(ws)]
+        term, rules, skipped, estimated = _inputs(ws)
         soft = {r["id"] for r in rules if not r.get("hard", True)}
         ws["relaxed"] = [r for r in ws["relaxed"] if r in soft]
         relaxed = list(ws["relaxed"])
         limit = ws["settings"]["time_limit"]
-    if mode == "weights":
-        res = solve(term, rules, time_limit=limit)
-        res["mode"] = "weights"
-    else:
-        res = solve_preferences_first(term, rules, relaxed, time_limit=limit)
+    res = _run_solve(term, rules, mode, limit, relaxed)
+    res.pop("_start", None)
     res["rules_used"] = [r["id"] for r in rules]
+    res["defaults_skipped"] = skipped
+    res["targets_estimated"] = estimated
     res["solved_at"] = now()
     with s.lock:
-        s.ws["result"], s.ws["explanation"] = res, None
+        if into == "result":
+            s.ws["result"], s.ws["explanation"] = res, None
+            if s.ws.get("compare"):
+                s.ws["compare"]["shown"] = None
+        else:
+            s.ws[into] = res
         s.save()
     return res
 
@@ -520,8 +579,130 @@ def _solve(s: Store, mode: str) -> dict:
 @router.post("/solve", response_model=m.Workspace)
 def solve_now(body: m.SolveIn, req: Request):
     s = _store(req)
+    if body.mode in ("students", "students_profs"):
+        with s.lock:
+            s.ws["settings"]["solve_mode"] = body.mode
     _solve(s, body.mode)
     with s.lock:
+        return _out(s)
+
+
+SOLVED = ("SOLVED", "SOLVED_TIME_LIMIT")
+
+
+def shown_result(ws: dict) -> dict | None:
+    """The result on screen: the A or B draft picked with the switch, else the timetable in use."""
+    cmp_ = ws.get("compare") or {}
+    return cmp_.get(cmp_.get("shown")) if cmp_.get("shown") else ws.get("result")
+
+
+def viewed(ws: dict) -> dict:
+    """A copy of the workspace whose "result" is the one on screen (exports follow the A/B switch)."""
+    out = copy.deepcopy(ws)
+    out["result"] = shown_result(ws)
+    return out
+
+
+@router.get("/solve/progress")
+def solve_progress(req: Request) -> dict[str, Any]:
+    """While Solve runs: overall elapsed / total (side by side: the longer limit; one after the other: the sum)
+    and per run {elapsed, limit, done}; {} when idle."""
+    p = getattr(_store(req), "progress", None)
+    if not p:
+        return {}
+    t = time.time()
+    runs = {k: {"limit": r["limit"], "done": r.get("done"),
+                "elapsed": round(r["done"] if r.get("done") is not None else (t - r["started"] if r.get("started") else 0), 1)}
+            for k, r in p["runs"].items()}
+    total = max(r["limit"] for r in runs.values()) if p["side_by_side"] else sum(r["limit"] for r in runs.values())
+    return {"side_by_side": p["side_by_side"], "elapsed": round(t - p["started"], 1), "total": total, "runs": runs}
+
+
+def _solve_a(term: dict, rules: list[dict], limit: float) -> dict:
+    """A "Students first": overlaps first (pass 1), then preferences with what is left (pass 2)."""
+    res = solve(copy.deepcopy(term), rules, time_limit=limit, mode="students")
+    res.pop("_start", None)
+    return res
+
+
+def _solve_b(term: dict, rules: list[dict], limit: float, relaxed: list[str]) -> dict:
+    """B "Professors first": every approved professor preference is hard (except the ones a person relaxed),
+    then the same two passes as A. If they cannot all hold: the preferences-first clash report."""
+    res = solve_preferences_first(copy.deepcopy(term), rules, relaxed, time_limit=limit, mode="students",
+                                  professors_only=True)
+    res["solve_mode"] = "professors_first"
+    return res
+
+
+@router.post("/solve/compare", response_model=m.Workspace)
+def compare_modes(req: Request):
+    """Solve: A (students first) and B (professors first) side by side, each in two passes, reported as they
+    are. Both are drafts until a person presses Use; the A/B switch picks what the grid, lists and exports
+    show (A by default)."""
+    from concurrent.futures import ThreadPoolExecutor
+    s = _store(req)
+    with s.lock:
+        term, rules, skipped, estimated = _inputs(s.ws)
+        soft = {r["id"] for r in rules if not r.get("hard", True)}
+        s.ws["relaxed"] = [r for r in s.ws["relaxed"] if r in soft]
+        relaxed = list(s.ws["relaxed"])
+        limit = s.ws["settings"]["time_limit"]
+    t0 = time.time()
+    runs = {"a": {"limit": limit, "started": t0}, "b": {"limit": limit, "started": t0}}
+    s.progress = {"side_by_side": True, "started": t0, "runs": runs}
+
+    def timed(key, fn, *args):
+        try:
+            return fn(*args)
+        finally:
+            runs[key]["done"] = round(time.time() - runs[key]["started"], 1)
+    try:
+        with ThreadPoolExecutor(2) as pool:  # independent: both run at once (each solver uses 8 of 16 threads)
+            fa = pool.submit(timed, "a", _solve_a, term, rules, limit)
+            fb = pool.submit(timed, "b", _solve_b, term, rules, limit, relaxed)
+            a, b = fa.result(), fb.result()
+    finally:
+        s.progress = None
+    extra = dict(rules_used=[r["id"] for r in rules], defaults_skipped=skipped, targets_estimated=estimated, solved_at=now())
+    a.update(extra)
+    b.update(extra)
+    with s.lock:
+        if a.get("status") in ("NO_SOLUTION", "INVALID_INPUT", "UNKNOWN"):  # the real hard rules: same for both
+            s.ws["result"], s.ws["explanation"], s.ws["compare"] = a, None, None
+            s.save()
+            return _out(s)
+        s.ws["explanation"] = None
+        s.ws["compare"] = {"at": now(), "time_limit": limit, "seed": 1, "a": a, "b": b, "shown": "a", "used": None,
+                           "seconds": round(time.time() - t0, 1),
+                           "summary": {"a": summary(s.ws, a), "b": summary(s.ws, b)}}
+        s.save()
+        return _out(s)
+
+
+@router.post("/solve/compare/show", response_model=m.Workspace)
+def show_compared(body: m.PickIn, req: Request):
+    """The A/B switch: what the grid, lists and exports show ("before" = the timetable in use)."""
+    s = _store(req)
+    with s.lock:
+        cmp_ = s.ws.get("compare")
+        if not cmp_ or (body.which != "before" and not cmp_.get(body.which)):
+            raise HTTPException(404, "nothing solved yet")
+        cmp_["shown"] = None if body.which == "before" else body.which
+        s.save()
+        return _out(s)
+
+
+@router.post("/solve/compare/use", response_model=m.Workspace)
+def use_compared(body: m.PickIn, req: Request):
+    """Use A or B: it becomes the timetable in use (the other stays a draft to look at)."""
+    s = _store(req)
+    with s.lock:
+        cmp_ = s.ws.get("compare")
+        if not cmp_ or not cmp_.get(body.which):
+            raise HTTPException(404, "nothing solved yet")
+        s.ws["result"], s.ws["explanation"] = cmp_[body.which], None
+        cmp_["used"] = body.which
+        s.save()
         return _out(s)
 
 
@@ -545,7 +726,7 @@ def _plain_groups(res: dict, term: dict, rules: list[dict]) -> list[dict]:
 def explain_result(req: Request):
     s = _store(req)
     with s.lock:
-        res = copy.deepcopy(s.ws["result"])
+        res = copy.deepcopy(shown_result(s.ws))
         if not res or res["status"] not in ("NO_SOLUTION", "PREFERENCES_CLASH"):
             raise HTTPException(400, "There is no failed solve to explain.")
         term = copy.deepcopy(term_raw(s.ws))
@@ -604,41 +785,48 @@ def apply_fix(body: m.FixIn, req: Request):
     """Apply the chosen options the solver proved (drop / reassign / relax), then solve again."""
     s = _store(req)
     with s.lock:
-        ws = s.ws
-        exp = ws["explanation"] or {}
-        offered = {o["id"]: o for g in exp.get("groups", []) for o in g["options"]}
-        bad = [o for o in body.options if o not in offered]
-        if bad:
-            raise HTTPException(400, f"{', '.join(bad)} is not one of the offered options")
-        for oid in dict.fromkeys(body.options):
-            kind = offered[oid]["kind"]
-            if kind == "reassign":
-                ch = exp["changes"][oid]
-                if ch.get("kind") == "pool_add":  # let someone else also teach the course
-                    for c in ws["courses"]:
-                        if c["id"] == ch["course"]:
-                            c["pool"] = list(dict.fromkeys((c.get("pool") or []) + [ch["to"]]))
-                elif ch.get("kind") == "raise_load":  # edit the max-load rule the solver blamed
-                    for r in ws["rules"]:
-                        if r["id"] == ch["rule"]:
-                            r["params"] = {**r["params"], "max": ch["max"]}
-                else:
-                    move = set(ch.get("sections") or [ch["section"]])  # a shared lecture moves as one
-                    for c in ws["courses"]:
-                        for sec in c["sections"]:
-                            if sec["id"] in move:
-                                sec["instructor"] = ch["to"]
-                ws["history"].append({"at": now(), "change": ch["meaning"]})
-            elif kind == "relax":
-                ws["relaxed"] = list(dict.fromkeys(ws["relaxed"] + [oid]))
-            else:
-                for r in ws["rules"]:
-                    if r["id"] == oid:
-                        r["status"] = "dropped"
+        fix_options(s.ws, body.options)
         s.save()
+        both = bool(s.ws.get("compare"))
+    if both:  # the clash came from B: solve A and B again
+        return compare_modes(req)
     _solve(s, "preferences_first")
     with s.lock:
         return _out(s)
+
+
+def fix_options(ws: dict, options: list[str]) -> None:
+    """Apply offered fix options (drop / reassign / relax) to the workspace, without solving."""
+    exp = ws["explanation"] or {}
+    offered = {o["id"]: o for g in exp.get("groups", []) for o in g["options"]}
+    bad = [o for o in options if o not in offered]
+    if bad:
+        raise HTTPException(400, f"{', '.join(bad)} is not one of the offered options")
+    for oid in dict.fromkeys(options):
+        kind = offered[oid]["kind"]
+        if kind == "reassign":
+            ch = exp["changes"][oid]
+            if ch.get("kind") == "pool_add":  # let someone else also teach the course
+                for c in ws["courses"]:
+                    if c["id"] == ch["course"]:
+                        c["pool"] = list(dict.fromkeys((c.get("pool") or []) + [ch["to"]]))
+            elif ch.get("kind") == "raise_load":  # edit the max-load rule the solver blamed
+                for r in ws["rules"]:
+                    if r["id"] == ch["rule"]:
+                        r["params"] = {**r["params"], "max": ch["max"]}
+            else:
+                move = set(ch.get("sections") or [ch["section"]])  # a shared lecture moves as one
+                for c in ws["courses"]:
+                    for sec in c["sections"]:
+                        if sec["id"] in move:
+                            sec["instructor"] = ch["to"]
+            ws["history"].append({"at": now(), "change": ch["meaning"]})
+        elif kind == "relax":
+            ws["relaxed"] = list(dict.fromkeys(ws["relaxed"] + [oid]))
+        else:
+            for r in ws["rules"]:
+                if r["id"] == oid:
+                    r["status"] = "dropped"
 
 
 # ------------------------------------------------------------------ export
@@ -646,7 +834,7 @@ def apply_fix(body: m.FixIn, req: Request):
 
 def _rows(s: Store) -> list[list]:
     with s.lock:
-        res = s.ws["result"]
+        res = shown_result(s.ws)
     if not res or not res.get("timetable"):
         raise HTTPException(404, "No timetable yet: solve first.")
     head = ["Meeting", "Course", "Cross-listed", "Part", "Sections", "Instructor", "Days", "Start", "End"]
@@ -665,26 +853,44 @@ def export_csv(req: Request):
                     headers={"Content-Disposition": 'attachment; filename="timetable.csv"'})
 
 
-@router.get("/export/xlsx")
-def export_xlsx(req: Request):
-    from openpyxl import Workbook
-    from openpyxl.styles import Font, PatternFill
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
-    rows = _rows(_store(req))
-    wb = Workbook()
-    ws = wb.active
-    ws.title = "Timetable"
-    for r in rows:
-        ws.append(r)
-    for cell in ws[1]:
-        cell.font = Font(bold=True, color="FFFFFF")
-        cell.fill = PatternFill("solid", fgColor="840132")
-    for col, width in zip("ABCDEFGHI", (28, 12, 12, 12, 30, 16, 8, 8, 8)):
-        ws.column_dimensions[col].width = width
-    ws.freeze_panes = "A2"
-    buf = io.BytesIO()
-    wb.save(buf)
-    return Response(buf.getvalue(),
-                    media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    headers={"Content-Disposition": 'attachment; filename="timetable.xlsx"'})
 
+@router.get("/export/schedule")
+def export_schedule(req: Request):
+    """Full schedule: Offerings (registrar layout for the term), Major courses (cohort grid), Legend."""
+    from core.export_xlsx import full_schedule
+    s = _store(req)
+    with s.lock:
+        try:
+            data = full_schedule(viewed(s.ws))
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+    return Response(data, media_type=XLSX, headers={"Content-Disposition": 'attachment; filename="full_schedule.xlsx"'})
+
+
+@router.get("/export/cohort")
+def export_cohort(cohort: str, req: Request):
+    """One cohort's grid (e.g. "CCE E2") plus Legend."""
+    from core.export_xlsx import cohort_grid
+    s = _store(req)
+    with s.lock:
+        try:
+            data = cohort_grid(viewed(s.ws), cohort)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+    name = cohort.replace(" ", "_")
+    return Response(data, media_type=XLSX, headers={"Content-Disposition": f'attachment; filename="cohort_{name}.xlsx"'})
+
+
+@router.get("/export/year")
+def export_year(year: int, req: Request):
+    """One year's grid (all its cohorts, other departments' courses they take included) plus Legend."""
+    from core.export_xlsx import year_grid
+    s = _store(req)
+    with s.lock:
+        try:
+            data = year_grid(viewed(s.ws), year)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+    return Response(data, media_type=XLSX, headers={"Content-Disposition": f'attachment; filename="year_{year}.xlsx"'})

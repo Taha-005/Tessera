@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { api, type Rule, type Workspace } from '../api/client'
-import { useChange, useConfirm, useDebounced } from '../state'
+import { useAssistant, useChange, useConfirm, useDraft } from '../state'
 
 /** The note a rule came from, shown next to it everywhere. */
 export function Source({ text }: { text?: string | null }) {
@@ -31,9 +31,8 @@ function GroupsButton() {
 export function NotesPanel({ ws }: { ws: Workspace }) {
   const change = useChange()
   const read = useChange()
-  const [text, setText] = useState(ws.notes)
-  useEffect(() => setText(ws.notes), [ws.notes])
-  const save = useDebounced((notes: string) => change.mutate(() => api.PUT('/api/notes', { body: { notes } })))
+  const draft = useDraft(ws.notes, (notes, done) => change.mutate(() => api.PUT('/api/notes', { body: { notes } }), { onSettled: done }))
+  const text = draft.value
   return (
     <div className="panel">
       <div className="panel-head">
@@ -49,7 +48,7 @@ export function NotesPanel({ ws }: { ws: Workspace }) {
       <div className="p-3">
         <textarea className="field h-32 w-full resize-y py-1 leading-5"
           placeholder="Paste or type the department's notes, e.g. “dr x comes TR”, “no lectures after 4”…"
-          value={text} onChange={(e) => { setText(e.target.value); save(e.target.value) }} />
+          {...draft.bind} />
         {read.isPending && <div className="mt-1 text-muted">The agent is reading the notes. This usually takes 10–40 s.</div>}
         {read.isError && <div className="mt-1 rounded-[2px] border border-brand/30 bg-[#fff4f4] px-2 py-1 text-brand">{read.error.message}</div>}
         <div className="mt-1 text-[11px] text-muted">The agent only proposes rules. Nothing is used until you approve it.</div>
@@ -179,6 +178,7 @@ function RuleRow({ r, faded, children }: { r: Rule; faded?: boolean; children: R
 
 function QuestionRow({ q }: { q: Workspace['questions'][number] }) {
   const change = useChange()
+  const assistant = useAssistant()
   const [answer, setAnswer] = useState('')
   return (
     <div className="border-t border-line py-1.5">
@@ -191,6 +191,7 @@ function QuestionRow({ q }: { q: Workspace['questions'][number] }) {
           {change.isPending ? 'Sending…' : 'Send to agent'}
         </button>
       </div>
+      <button className="btn-link text-[11px]" onClick={() => assistant.show(null, `About the note “${q.note ?? ''}”, you asked: “${q.question}”. My answer: `)}>Reply in assistant</button>
       {change.isError && <div className="text-brand">{change.error.message}</div>}
     </div>
   )

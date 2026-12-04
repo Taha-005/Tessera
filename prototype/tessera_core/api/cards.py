@@ -7,7 +7,7 @@ the same list the Courses tab shows.
 
 Card shape in the workspace:  ws["cards"][name] = {
     "notes": str, "status": "idle" | "reading" | "done" | "needs" | "failed", "error": str | None,
-    "fields": {"days": ["TR"], "not_before": "10:00", "not_after": "16:00", "window_days": "MWF",
+    "fields": {"days": ["TR"], "slots": [{"days": "TR", "start": "09:30", "end": "10:45"}]  (empty = any time),
                "blocked": [{"days": "F", "start": "12:00", "end": "14:00"}],
                "preference": {"kind": "mornings" | "afternoons" | "days", "days": ["MWF"], "weight": 3},
                "max_load": 4, "counts": {"EECE 230": {"max": 2}}},
@@ -16,22 +16,28 @@ Card shape in the workspace:  ws["cards"][name] = {
 
 from __future__ import annotations
 
-from typing import Any
+import re
+
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from api import models as m
-from api.workspace import next_id, rule_problems, view
+from api.workspace import next_id, now, rule_problems, view
 
 router = APIRouter(prefix="/api/cards")
-FIELDS = ("days", "not_before", "not_after", "window_days", "blocked", "preference", "max_load", "counts", "can_teach")
+FIELDS = ("days", "slots", "blocked", "preference", "max_load", "counts", "can_teach", "max_students")
+CARD_ATTRS = ("rank", "employment")  # read from notes like fields; approving them sets the card header
 
 
 class CardIn(BaseModel):
     notes: str | None = None
     fields: dict[str, Any] | None = None   # fields edited by hand (None value = clear the field)
     can_teach: list[str] | None = None     # full list of course ids this person can teach
+    rank: str | None = None                # "" clears (back to the faculty list's rank)
+    employment: Literal["Full-time", "Part-time", ""] | None = None
+    target_load: int | Literal[""] | None = None  # the department's target load ("" clears)
 
 
 def empty_card() -> dict:
@@ -42,21 +48,68 @@ def card(ws: dict, name: str) -> dict:
     return ws.setdefault("cards", {}).setdefault(name, empty_card())
 
 
+OLD_WINDOW = ("not_before", "not_after", "window_days")
+
+
+def migrate_history(c: dict) -> None:
+    """Notes are kept: each read moves the new text into history (with a date) and the box starts empty.
+    Old cards: the text read before goes to history; text typed since stays in the box for the next read."""
+    if "history" in c:
+        return
+    c["history"] = []
+    old, cur = (c.get("read_notes") or "").strip(), (c.get("notes") or "").strip()
+    if old:
+        c["history"].append({"text": old, "at": None})
+    if cur and cur == old:
+        c["notes"] = ""
+
+
+def texts(c: dict) -> list[str]:
+    """Everything written about this person: the note history, then the box (not read yet)."""
+    return [h["text"] for h in c.get("history") or []] + ([c["notes"].strip()] if (c.get("notes") or "").strip() else [])
+
+
+def commit_notes(c: dict) -> None:
+    """Before a read: the box's text joins the history (dated); old text stays visible."""
+    if (c.get("notes") or "").strip():
+        c.setdefault("history", []).append({"text": c["notes"].strip(), "at": now()})
+        c["notes"] = ""
+
+
+def migrate_card(c: dict) -> bool:
+    """Old "not before / after (on days)" fields -> one available slot. Days: the window's own days, else the
+    card's Days field, else every weekday; a missing start is 08:00, a missing end 20:00."""
+    f = c.get("fields") or {}
+    if not any(k in f for k in OLD_WINDOW):
+        return False
+    if f.get("not_before") or f.get("not_after"):
+        days = f.get("window_days") or "".join(d for d in "MTWRF" if any(d in p for p in f.get("days") or [])) or "MTWRF"
+        f["slots"] = [*(f.get("slots") or []), {"days": days, "start": f.get("not_before") or "08:00",
+                                                "end": f.get("not_after") or "20:00"}]
+        if "not_before" in c.get("from", {}):
+            c["from"]["slots"] = c["from"]["not_before"]
+    for k in OLD_WINDOW:
+        f.pop(k, None)
+        c.get("from", {}).pop(k, None)
+    return True
+
+
+def migrate_cards(ws: dict) -> None:
+    for name, c in (ws.get("cards") or {}).items():
+        migrate_history(c)
+        if migrate_card(c):
+            sync_rules(ws, name)
+
+
 def field_rules(name: str, f: dict) -> list[tuple[str, dict]]:
     """(field, constraint) pairs for one card. Code, not LLM: the same rule types the agent uses."""
     out = []
     if f.get("days"):
         out.append(("days", {"type": "instructor_days", "hard": True,
                              "params": {"instructor_id": name, "allowed_patterns": f["days"]}}))
-    if f.get("not_before") or f.get("not_after"):
-        p = {"instructor_id": name}
-        if f.get("not_before"):
-            p["earliest"] = f["not_before"]
-        if f.get("not_after"):
-            p["latest"] = f["not_after"]
-        if f.get("window_days"):
-            p["days"] = f["window_days"]
-        out.append(("not_before", {"type": "instructor_time_window", "hard": True, "params": p}))
+    if f.get("slots"):
+        out.append(("slots", {"type": "instructor_windows", "hard": True,
+                              "params": {"instructor_id": name, "windows": [dict(w) for w in f["slots"]]}}))
     for b in f.get("blocked") or []:
         out.append(("blocked", {"type": "instructor_blocked", "hard": True,
                                 "params": {"instructor_id": name, "days": b["days"], "start": b["start"], "end": b["end"]}}))
@@ -75,6 +128,8 @@ def field_rules(name: str, f: dict) -> list[tuple[str, dict]]:
         out.append(("max_load", {"type": "max_load", "hard": True,
                                  "params": {"instructor_id": name, "max": int(f["max_load"])}}))
     for course, cnt in (f.get("counts") or {}).items():
+        if cnt.get("exact") is None and cnt.get("max") is None:
+            continue  # only a max students: no count rule (the seat math uses it)
         key = "exact" if cnt.get("exact") is not None else "max"
         out.append(("counts", {"type": "teach_count", "hard": True,
                                "params": {"instructor_id": name, "course_id": course, key: int(cnt[key])}}))
@@ -121,9 +176,7 @@ def put_card(name: str, body: CardIn, req: Request):
         ws = s.ws
         c = card(ws, name)
         if body.notes is not None:
-            c["notes"] = body.notes
-            if not body.notes.strip():  # no notes: nothing left to review on this card
-                c.update(status="idle", questions=[], other=[], read_notes=None, error=None)
+            c["notes"] = body.notes  # the box for new text; history is kept separately
         if body.fields is not None:
             for k, v in body.fields.items():
                 if k not in FIELDS:
@@ -134,14 +187,21 @@ def put_card(name: str, body: CardIn, req: Request):
                 else:
                     c["fields"][k] = v
                     c["from"][k] = "hand"
-            if "not_after" in body.fields or "window_days" in body.fields:
-                c["from"]["not_before"] = "hand"  # one time-window rule covers all three boxes
             sync_rules(ws, name)
             errs = [e for r in ws["rules"] if r.get("card") == name for e in rule_problems(r, ws)]
             if errs:
                 raise HTTPException(422, {"errors": errs})
         if body.can_teach is not None:
             set_pools(ws, name, body.can_teach)
+        if isinstance(body.target_load, int) and body.target_load < 0:
+            raise HTTPException(422, "target load must be 0 or more")
+        for k in ("rank", "employment", "target_load"):
+            v = getattr(body, k)
+            if v is not None:
+                if v != "":
+                    c[k] = v
+                else:
+                    c.pop(k, None)
         s.save()
         return view(ws)
 
@@ -161,7 +221,7 @@ def approve_card(name: str, req: Request):
 import threading  # noqa: E402
 from concurrent.futures import ThreadPoolExecutor  # noqa: E402
 
-from agent.cards_read import clean_fields, prompt, repair_prompt  # noqa: E402
+from agent.cards_read import clean_fields, prompt, repair_prompt, unasked  # noqa: E402
 from agent.llm import LLMError  # noqa: E402
 from agent.names import PrivateLLM, Pseudonyms  # noqa: E402
 from api.workspace import add_usage, term_raw  # noqa: E402
@@ -178,6 +238,11 @@ def card_checks(ws: dict) -> dict[str, list[str]]:
         days = c["fields"].get("days")
         if not days:
             continue
+        for w in c["fields"].get("slots") or []:  # a slot on a day the Days field excludes can never be used
+            if not any(set(w["days"]) <= set(d) for d in days):
+                out.setdefault(name, []).append(
+                    f"available slot {w['days']} {w['start']}-{w['end']} is outside the days field ({' or '.join(days)}): "
+                    "fix one of them")
         if set("".join(days)) >= set("MTWRF"):  # e.g. [MW, TR, MWF] for "not Fridays": restricts nothing
             out.setdefault(name, []).append(
                 f"the days field ({' or '.join(days)}) allows every weekday, so it restricts nothing: check the notes")
@@ -192,19 +257,74 @@ def card_checks(ws: dict) -> dict[str, list[str]]:
     return out
 
 
+_SPLIT = re.compile(r"(?<=[.!?;])\s+|\n+")
+
+
+def sentences(c: dict) -> list[str]:
+    out = [s.strip() for t in texts(c) for s in _SPLIT.split(t) if s.strip()]
+    return out + [a["answer"].strip() for a in c.get("answers") or [] if a.get("answer", "").strip()]
+
+
+def _norm(t: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", t.lower()).strip()
+
+
+def _trace(c: dict, got: list) -> list[dict]:
+    """Where each sentence went, from the reader; any sentence it did not place is listed as "not placed"."""
+    out = [{"text": str(t.get("text", "")), "to": str(t.get("to", ""))} for t in got or [] if isinstance(t, dict)]
+    placed = " | ".join(_norm(t["text"]) for t in out)
+    for s in sentences(c):
+        if _norm(s) and _norm(s) not in placed:
+            out.append({"text": s, "to": "not placed"})
+    return out
+
+
 def _apply(ws: dict, name: str, item: dict) -> None:
     c = card(ws, name)
+    for k in [k for k, src in c["from"].items() if src == "notes" and k not in item["fields"]]:
+        c["fields"].pop(k, None)  # the notes no longer say it: a field from an earlier read goes
+        c["from"].pop(k, None)
+    # An APPROVED field the notes no longer support is not deleted: the person decides (Review).
+    c["stale"] = [k for k, src in c["from"].items() if src == "approved" and k not in item["fields"]]
     for k, v in item["fields"].items():
         if c["from"].get(k) == "hand":
             continue  # never overwrite what the person typed in a field
         c["fields"][k] = v
         c["from"][k] = "notes"
-    c["questions"] = [q for q in item.get("questions") or [] if q]
-    c["other"] = [o for o in item.get("other") or [] if o]
+    said = " ".join([*texts(c), *(a["answer"] for a in c.get("answers") or [])])
+    c["questions"] = unasked(said, [q for q in item.get("questions") or [] if q])
+    c["other"] = [o if isinstance(o, dict) else {"text": str(o)} for o in item.get("other") or [] if o]
+    c["trace"] = _trace(c, item.get("trace"))
     c["read_notes"] = c["notes"]
-    c["status"] = "needs" if c["questions"] or c["other"] else "done"
+    _other_rules(ws, name)
+    c["status"] = "needs" if c["questions"] or c["other"] or c["stale"] or any(t["to"] == "not placed" for t in c["trace"]) else "done"
     c["error"] = None
     sync_rules(ws, name)
+
+
+def _other_rules(ws: dict, name: str) -> None:
+    """An "other note" the solver can enforce also becomes a proposed rule (Rules tab, source "card: X")."""
+    c = card(ws, name)
+    ws["rules"] = [r for r in ws["rules"] if not (r.get("origin") == "card_other" and r.get("card") == name
+                                                  and r["status"] == "pending")]
+    for o in c["other"]:
+        r = o.get("rule")
+        o.pop("rule_id", None)
+        if not (isinstance(r, dict) and r.get("type")):
+            continue
+        p = dict(r.get("params") or {})
+        if "instructor_id" in p:
+            p["instructor_id"] = name
+        rule = {"id": next_id(ws, "P", commit=False), "type": r["type"], "hard": bool(r.get("hard", True)),
+                "params": p, "source": f"card: {name}", "origin": "card_other", "card": name, "status": "pending"}
+        if not rule["hard"]:
+            rule["weight"] = int(r.get("weight") or 3)
+        if rule_problems(rule, ws):
+            o["rule_note"] = "the proposed rule did not pass the input check: kept as a comment"
+            continue
+        next_id(ws, "P")
+        ws["rules"].append(rule)
+        o["rule_id"] = rule["id"]
 
 
 def _valid(ws: dict, name: str, fields: dict) -> list[str]:
@@ -218,6 +338,11 @@ def _valid(ws: dict, name: str, fields: dict) -> list[str]:
     return problems
 
 
+def _sent(item: dict) -> dict:
+    """What the LLM sees for one card: code, notes and the department's answers to earlier questions."""
+    return {"code": item["code"], "notes": item["notes"], **({"answers": item["answers"]} if item.get("answers") else {})}
+
+
 def _read_batch(app, names: list[str]) -> None:
     s = app.state.store
     with s.lock:
@@ -228,11 +353,16 @@ def _read_batch(app, names: list[str]) -> None:
         todo = []
         for n in names:
             c = card(ws, n)
-            unclear = hide.scan(c["notes"])
+            commit_notes(c)
+            answers = [f"Q: {a['question']} A: {a['answer']}" for a in c.get("answers") or []]
+            notes = "\n".join(texts(c))
+            # Only the notes go through name matching. Answers are about THIS card's professor (never matched;
+            # PrivateLLM still hides every known name before the call).
+            unclear = hide.scan(notes)
             if unclear:  # a name we can't hide safely: ask first, send nothing
                 c.update(status="needs", questions=[u["question"] for u in unclear], other=[])
             else:
-                todo.append({"code": hide.code.get(n, n), "notes": c["notes"], "name": n})
+                todo.append({"code": hide.code.get(n, n), "notes": notes, "name": n, "answers": answers})
         s.save()
     if not todo:
         return
@@ -240,8 +370,8 @@ def _read_batch(app, names: list[str]) -> None:
     def call(items, repair_errors=None):
         llm = PrivateLLM(app.state.llm_factory(), hide)
         try:
-            msgs = (repair_prompt({"code": items[0]["code"], "notes": items[0]["notes"]}, repair_errors, courses)
-                    if repair_errors else prompt([{"code": i["code"], "notes": i["notes"]} for i in items], courses))
+            msgs = (repair_prompt(_sent(items[0]), repair_errors, courses)
+                    if repair_errors else prompt([_sent(i) for i in items], courses))
             return llm.chat_json(msgs, step="cards")
         finally:
             with s.lock:
@@ -306,13 +436,35 @@ def read_all(req: Request):
     s = req.app.state.store
     with s.lock:
         todo = [n for n, c in (s.ws.get("cards") or {}).items()
-                if c.get("notes", "").strip() and c.get("status") != "reading"
-                and (c.get("read_notes") != c["notes"] or c.get("status") == "failed")]
+                if c.get("status") != "reading" and (c.get("notes", "").strip() or (c.get("status") == "failed" and texts(c)))]
         for n in todo:
             card(s.ws, n).update(status="reading", error=None)
         s.save()
     if todo:
         _start(req.app, todo)
+    with s.lock:
+        return view(s.ws)
+
+
+class AnswerIn(BaseModel):
+    question: str
+    answer: str
+
+
+@router.post("/{name}/answer", response_model=m.Workspace)
+def answer(name: str, body: AnswerIn, req: Request):
+    """The department answers one of the agent's questions: saved on the card next to the question, then the card
+    is read again with the notes + answers; the fields come back "from notes" for approval as usual."""
+    s = req.app.state.store
+    with s.lock:
+        c = card(s.ws, name)
+        if not body.answer.strip():
+            raise HTTPException(422, "Write an answer first.")
+        c.setdefault("answers", []).append({"question": body.question, "answer": body.answer.strip(), "at": now()})
+        c["questions"] = [q for q in c.get("questions") or [] if q != body.question]
+        c.update(status="reading", error=None)
+        s.save()
+    _start(req.app, [name])
     with s.lock:
         return view(s.ws)
 
@@ -323,7 +475,7 @@ def read_one(name: str, req: Request):
     s = req.app.state.store
     with s.lock:
         c = card(s.ws, name)
-        if not c["notes"].strip():
+        if not texts(c):
             raise HTTPException(400, "This card has no notes to read.")
         c.update(status="reading", error=None)
         s.save()
@@ -345,14 +497,65 @@ def approve_ready(req: Request):
         return view(s.ws)
 
 
-def _approve(ws: dict, name: str) -> None:
+class FieldIn(BaseModel):
+    field: str
+
+
+@router.post("/{name}/approve-field", response_model=m.Workspace)
+def approve_field(name: str, body: FieldIn, req: Request):
+    """Approve ONE proposal from the notes (the yellow chip next to the field)."""
+    s = req.app.state.store
+    with s.lock:
+        c = card(s.ws, name)
+        if c["from"].get(body.field) != "notes":
+            raise HTTPException(404, "no proposal for that field")
+        _approve(s.ws, name, only=body.field)
+        s.save()
+        return view(s.ws)
+
+
+@router.post("/{name}/reject-field", response_model=m.Workspace)
+def reject_field(name: str, body: FieldIn, req: Request):
+    """Reject ONE proposal from the notes: the field is cleared (the notes stay as they are)."""
+    s = req.app.state.store
+    with s.lock:
+        c = card(s.ws, name)
+        if c["from"].get(body.field) != "notes":
+            raise HTTPException(404, "no proposal for that field")
+        c["fields"].pop(body.field, None)
+        c["from"].pop(body.field, None)
+        sync_rules(s.ws, name)
+        s.save()
+        return view(s.ws)
+
+
+def _approve(ws: dict, name: str, only: str | None = None) -> None:
     c = card(ws, name)
+    if only:  # one field: same steps, limited to it
+        if only == "can_teach" and c["fields"].get("can_teach"):
+            mine = [x["id"] for x in ws["courses"] if name in (x.get("pool") or [])]
+            set_pools(ws, name, list(dict.fromkeys(mine + c["fields"].pop("can_teach"))))
+            c["from"].pop("can_teach")
+        elif only in CARD_ATTRS:
+            c[only] = c["fields"].pop(only)
+            c["from"].pop(only)
+        else:
+            c["from"][only] = "approved"
+        sync_rules(ws, name)
+        return
     if c["from"].get("can_teach") == "notes" and c["fields"].get("can_teach"):
         mine = [x["id"] for x in ws["courses"] if name in (x.get("pool") or [])]
         set_pools(ws, name, list(dict.fromkeys(mine + c["fields"]["can_teach"])))
         c["fields"].pop("can_teach")
         c["from"].pop("can_teach")
+    for k in CARD_ATTRS:  # rank / employment from the notes set the card header
+        if c["from"].get(k) == "notes" and c["fields"].get(k):
+            c[k] = c["fields"].pop(k)
+            c["from"].pop(k)
     c["from"] = {k: ("approved" if v == "notes" else v) for k, v in c["from"].items()}
+    if c.get("other"):  # "Other notes" kept on the card (their rules wait on the Rules tab)
+        c.setdefault("other_notes", []).extend({"text": o["text"], "rule_id": o.get("rule_id")} for o in c["other"])
+        c["other"] = []
     sync_rules(ws, name)
 
 
@@ -416,3 +619,27 @@ def paste(body: PasteIn, req: Request):
         ws["paste_report"] = {"cards": {n: len(v) for n, v in per.items()}, "general": general, "unclear": unclear}
         s.save()
         return view(ws)
+
+
+class StaleIn(BaseModel):
+    field: str
+    keep: bool
+
+
+@router.post("/{name}/stale", response_model=m.Workspace)
+def resolve_stale(name: str, body: StaleIn, req: Request):
+    """An approved field the current notes no longer support: keep it (stays approved) or remove it."""
+    s = req.app.state.store
+    with s.lock:
+        c = card(s.ws, name)
+        if body.field not in (c.get("stale") or []):
+            raise HTTPException(404, "nothing to decide for that field")
+        c["stale"].remove(body.field)
+        if not body.keep:
+            c["fields"].pop(body.field, None)
+            c["from"].pop(body.field, None)
+            sync_rules(s.ws, name)
+        if c.get("status") == "needs" and not (c.get("questions") or c.get("other") or c["stale"]):
+            c["status"] = "done"
+        s.save()
+        return view(s.ws)

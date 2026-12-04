@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from itertools import combinations
 
+from core.translate import below, fits_a_window
+
 
 def _hm(s: str) -> int:
     h, m = s.split(":")
@@ -90,6 +92,7 @@ def check(term, constraints: list[dict], tt: dict, who: dict | None = None) -> d
     codes = _codes(term)
     meetings = {m.id: m for m in term.meetings}
     parts = {s.id: list(s.meetings) for s in term.sections}
+    loose = {s.id: [mid for mid in s.meetings if not meetings[mid].fixed] for s in term.sections}  # fixed labs out
     who = dict(who) if who is not None else {m.id: m.instructor for m in term.meetings}
 
     # Assignment: each teacher is someone allowed for that meeting; parts that follow a lecture have the
@@ -143,6 +146,8 @@ def check(term, constraints: list[dict], tt: dict, who: dict | None = None) -> d
         for m in meetings.values():
             when = tt[m.id]
             teacher = who.get(m.id)
+            if t == "instructor_windows" and teacher == p["instructor_id"] and not fits_a_window(when.days, when.start, when.end, p["windows"]):
+                problems.append(f"{cid}: {m.id} at {when.label()} is outside {teacher}'s available slots")
             if t == "instructor_blocked" and teacher == p["instructor_id"] and any(d in p["days"] for d in when.days) \
                     and when.start < _hm(p["end"]) and _hm(p["start"]) < when.end:
                 problems.append(f"{cid}: {m.id} at {when.label()} is in {teacher}'s blocked time")
@@ -158,16 +163,18 @@ def check(term, constraints: list[dict], tt: dict, who: dict | None = None) -> d
                 if applies and not _window_ok(when, p):
                     problems.append(f"{cid}: {m.id} at {when.label()} is outside {teacher}'s window")
             elif t == "component_time_window" and m.component == p["component"] \
-                    and (not course or m.course == course) and not _window_ok(when, p):
+                    and (not course or m.course == course) and below(p, m.course) and not _window_ok(when, p):
                 problems.append(f"{cid}: {m.id} at {when.label()} is outside the allowed window")
         if t == "no_clash_group":
             group = p.get("cohort_id") or "this group"
             ids = list(dict.fromkeys(codes.get(k, k) for k in p["course_ids"]))
             by_course = {k: [s for s in term.sections if s.course == k] for k in ids}
             if p.get("mode", "every_section") == "every_section":
+                if any(meetings[mid].fixed for k in ids for s in by_course[k] for mid in s.meetings)                         and _full_combo(None, ids, by_course, tt, exempt, parts) is None:
+                    problems.append(f"{cid}: no section of a fixed-slot lab is clash-free with {group}'s other courses")
                 for k in ids:
                     for s in by_course[k]:
-                        w = _full_combo(s, ids, by_course, tt, exempt, parts)
+                        w = _full_combo(s, ids, by_course, tt, exempt, loose)
                         if w is None:
                             problems.append(f"{cid}: a student in {s.id} cannot fit all of {group}'s courses")
                         else:

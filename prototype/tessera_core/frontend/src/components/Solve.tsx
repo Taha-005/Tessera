@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { api, type Workspace } from '../api/client'
 import { useChange, useConfirm } from '../state'
@@ -13,7 +14,7 @@ export function SolvePanel({ ws, timetable }: { ws: Workspace; timetable: React.
   const solve = useChange()
   const explain = useChange()
   const fix = useChange()
-  const res = ws.result
+  const res = shownResult(ws)
   const busy = solve.isPending || fix.isPending
   const pending = ws.rules.filter((r) => r.status === 'pending').length
 
@@ -26,6 +27,12 @@ export function SolvePanel({ ws, timetable }: { ws: Workspace; timetable: React.
     }
   }, [res, ws.explanation, explain])
 
+  const compare = useChange()
+  const progress = useQuery({
+    queryKey: ['solve-progress'], enabled: compare.isPending, refetchInterval: 1000,
+    queryFn: async () => (await api.GET('/api/solve/progress' as never)).data as unknown as Progress,
+  })
+  const solving = progressText(compare.isPending ? progress.data : undefined, ws.settings.time_limit)
   const run = (mode: 'preferences_first' | 'weights') => solve.mutate(() => api.POST('/api/solve', { body: { mode } }))
   const unrelax = (id: string) => solve.mutate(() => api.PUT('/api/relaxed', { body: { relaxed: ws.relaxed.filter((x) => x !== id) } }))
 
@@ -33,29 +40,34 @@ export function SolvePanel({ ws, timetable }: { ws: Workspace; timetable: React.
     <section className="panel flex min-h-0 flex-col">
       <div className="panel-head">
         <span>Timetable</span>
-        <button className="btn-primary" disabled={busy || ws.courses.length === 0} onClick={() => run('preferences_first')}>
-          {busy ? `Solving… (up to ${ws.settings.time_limit} s)` : 'Solve'}
-        </button>
+        <span className="flex items-center gap-2">
+          <button className="btn-primary" disabled={busy || compare.isPending || ws.courses.length === 0} onClick={() => compare.mutate(() => api.POST('/api/solve/compare' as never))}
+            title="Runs A (students first: overlaps, then preferences with what is left) and B (professors first: every professor preference must hold, then overlaps) side by side. Both stay drafts until you press Use.">
+            {compare.isPending ? solving : 'Solve'}
+          </button>
+        </span>
       </div>
+      <CompareTable ws={ws} />
       <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-1.5 text-[11px] text-muted">
-        <span>Uses the {ws.rules.filter((r) => r.status === 'approved').length} approved rules. Preferences are tried as musts first.</span>
+        <span>Uses the {ws.rules.filter((r) => r.status === 'approved').length} approved rules. A · Students first: fewest overlaps, then preferences with what is left. B · Professors first: every professor preference holds, then fewest overlaps.</span>
         {pending > 0 && <span className="text-[#8a6d00]">{pending} proposed rules are not used until you approve them.</span>}
         {ws.relaxed.map((id) => (
           <span key={id} className="rounded-[2px] border border-link/40 bg-[#e8f2fb] px-1 text-link">
-            relaxed {id} <button onClick={() => unrelax(id)} aria-label={`Stop relaxing ${id}`}>✕</button>
+            relaxed: {ws.rules.find((r) => r.id === id)?.text ?? id} <button onClick={() => unrelax(id)} aria-label={`Stop relaxing ${id}`}>✕</button>
           </span>
         ))}
       </div>
-      {(solve.isError || fix.isError) && <Banner>{(solve.error ?? fix.error)?.message}</Banner>}
+      {(solve.isError || fix.isError || compare.isError) && <Banner>{(solve.error ?? fix.error ?? compare.error)?.message}</Banner>}
       <div className="min-h-0 flex-1 overflow-auto">
-        {busy ? <Waiting>Solving… this can take up to {ws.settings.time_limit} s. If it is impossible, finding the smallest set of clashing rules takes a little longer.</Waiting>
-          : !res ? <Waiting>Nothing solved yet. Approve your rules, then press <b>Solve</b>.</Waiting>
+        {compare.isPending ? <Waiting>{solving}. A: fewest overlaps first. B: every professor preference holds, then fewest overlaps.</Waiting>
+          : busy ? <Waiting>Solving… this can take up to {ws.settings.time_limit} s. If it is impossible, finding the smallest set of clashing rules takes a little longer.</Waiting>
+          : !res ? <>{<ShowSwitch ws={ws} />}<Waiting>Nothing solved yet. Approve your rules, then press <b>Solve</b>.</Waiting></>
           : res.status === 'INVALID_INPUT' ? <Banner>Fix these first:<ul className="m-0 pl-4">{res.errors?.map((e) => <li key={e}>{e}</li>)}</ul></Banner>
           : res.status === 'UNKNOWN' ? <Banner>{res.note} (change the solver time limit at the top right).</Banner>
           : FAILED.includes(res.status) ? <Conflict ws={ws} explaining={explain.isPending} explainError={explain.error?.message}
               onFix={(options) => fix.mutate(() => api.POST('/api/fix', { body: { options } }))}
               onCompromise={() => run('weights')} onRetry={() => explain.mutate(() => api.POST('/api/explain'))} />
-          : timetable}
+          : <>{<ShowSwitch ws={ws} />}{timetable}</>}
       </div>
     </section>
   )
@@ -73,7 +85,7 @@ function Conflict(p: {
   onFix: (ids: string[]) => void; onCompromise: () => void; onRetry: () => void
 }) {
   const confirm = useConfirm()
-  const res = p.ws.result!
+  const res = shownResult(p.ws)!
   const exp = p.ws.explanation
   const prefs = res.status === 'PREFERENCES_CLASH'
   // One choice per group, starting from the recommended option; all are applied in one solve.
@@ -147,6 +159,107 @@ function Conflict(p: {
           <button className="btn-primary" disabled={chosen.length === 0} onClick={apply}>Apply {chosen.length > 1 ? 'these fixes' : 'this fix'} and solve</button>
         </div>
       )}
+    </div>
+  )
+}
+
+type Summary = Record<string, unknown> & { overlaps?: Record<string, number>; taught_meetings?: Record<string, number>; mwf_tr?: Record<string, number>; lectures_after_17?: string[]; dept_broken?: string[]; warnings?: string[]; note?: string | null; preferences_unmet?: string[] }
+type Compare = { at: string; shown?: 'a' | 'b' | null; used?: 'a' | 'b' | null; summary: { a: Summary; b: Summary } }
+const compareOf = (ws: Workspace) => (ws as unknown as { compare?: Compare | null }).compare
+const total = (o?: Record<string, number>) => Object.values(o ?? {}).reduce((x, y) => x + y, 0)
+
+type Run = { elapsed: number; limit: number; done?: number | null }
+type Progress = { side_by_side?: boolean; elapsed?: number; total?: number; runs?: Record<'a' | 'b', Run> }
+
+/** "Solving A and B side by side… 82 s of 120 s · A done (118 s) · B running 82 s / 120 s". Side by side the total
+ *  is the longer limit; one after the other it is the sum. */
+function progressText(p: Progress | undefined, limit: number) {
+  if (!p?.runs) return `Solving A and B… 0 s of ${limit} s`
+  const one = (k: 'a' | 'b') => {
+    const r = p.runs![k]
+    return r.done != null ? `${k.toUpperCase()} done (${Math.round(r.done)} s)` : r.elapsed > 0 ? `${k.toUpperCase()} running ${Math.round(r.elapsed)} s / ${r.limit} s` : `${k.toUpperCase()} waiting`
+  }
+  const over = (p.elapsed ?? 0) > (p.total ?? 0) ? ' (finding which preferences clash)' : ''
+  return `Solving ${p.side_by_side ? 'A and B side by side' : 'A, then B'}… ${Math.round(p.elapsed ?? 0)} s of ${p.total} s${over} · ${one('a')} · ${one('b')}`
+}
+
+/** The result on screen: the A or B draft picked with the switch, else the timetable in use. */
+export function shownResult(ws: Workspace): Workspace['result'] {
+  const cmp = compareOf(ws)
+  return cmp?.shown ? ((cmp as unknown as Record<string, Workspace['result']>)[cmp.shown] ?? ws.result) : ws.result
+}
+
+/** After Solve: A/B switch (grid, lists and exports follow it); Use makes the shown draft the timetable in use. */
+function ShowSwitch({ ws }: { ws: Workspace }) {
+  const act = useChange()
+  const cmp = compareOf(ws)
+  if (!cmp) return null
+  const pick = (which: 'a' | 'b' | 'before') => act.mutate(() => api.POST('/api/solve/compare/show' as never, { body: { which } } as never))
+  const btn = (k: 'a' | 'b', label: string) => (
+    <button key={k} disabled={act.isPending} aria-pressed={cmp.shown === k} onClick={() => cmp.shown !== k && pick(k)}
+      className={`h-7 border px-3 first:rounded-l-[3px] last:rounded-r-[3px] ${cmp.shown === k ? 'border-brand bg-brand text-white' : 'border-button bg-white'}`}>{label}{cmp.used === k ? ' (in use)' : ''}</button>)
+  return (
+    <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-1.5 text-[11px]">
+      <span className="text-muted">Showing:</span>
+      <span className="flex">{btn('a', 'A · Students first')}{btn('b', 'B · Professors first')}</span>
+      {cmp.shown && cmp.used !== cmp.shown && <button className="btn-primary h-7" disabled={act.isPending}
+        onClick={() => act.mutate(() => api.POST('/api/solve/compare/use' as never, { body: { which: cmp.shown } } as never))}>Use {cmp.shown.toUpperCase()}</button>}
+      <span className="text-muted">{cmp.used ? `${cmp.used.toUpperCase()} is the timetable in use.` : 'Both are drafts until you press Use.'} Grid, lists and exports follow this switch.</span>
+      {!cmp.shown && <span className="text-muted">(showing the timetable in use)</span>}
+      {cmp.shown && ws.result && <button className="btn-link" onClick={() => pick('before')}>show the timetable in use</button>}
+    </div>
+  )
+}
+
+/** "A: 0 overlaps, 100% preferences · B: 6 overlaps, 100% preferences — respecting all preferences costs 6 overlaps" */
+function line(cmp: Compare) {
+  const { a, b } = cmp.summary
+  const pct = (x: Summary) => (x.preferences_met_pct == null ? 'no professor preferences' : `${x.preferences_met_pct}% preferences`)
+  const oa = total(a.overlaps)
+  const bb = (cmp as unknown as { b?: { status?: string; clashes?: unknown[] } }).b
+  if (bb?.status === 'PREFERENCES_CLASH') {
+    const n = bb.clashes?.length ?? 0
+    return `A: ${oa} overlaps, ${pct(a)} · B: the professor preferences cannot all hold (${n} ${n === 1 ? 'clash' : 'clashes'}): switch to B to see which`
+  }
+  const ob = total(b.overlaps)
+  const head = `A: ${oa} overlaps, ${pct(a)} · B: ${ob} overlaps, ${pct(b)}`
+  // A cost only exists when B holds a professor preference that A broke; otherwise B is A's problem again.
+  if (!b.preferences || !(a.preferences_unmet ?? []).length) return `${head} — same problem as A: no extra professor preferences approved`
+  const cost = ob - oa
+  return `${head} — respecting all preferences costs ${Math.max(0, cost)} overlap${cost === 1 ? '' : 's'}`
+}
+
+/** One summary line; the full table on click. */
+function CompareTable({ ws }: { ws: Workspace }) {
+  const [open, setOpen] = useState(false)
+  const cmp = compareOf(ws)
+  if (!cmp) return null
+  const { a, b } = cmp.summary
+  const perCohort = (o?: Record<string, number>) => {
+    const hit = Object.entries(o ?? {}).filter(([, v]) => v > 0)
+    return hit.length ? `${hit.map(([k, v]) => `${k}: ${v}`).join(', ')}${hit.length < Object.keys(o ?? {}).length ? '; the rest 0' : ''}` : 'all 0'
+  }
+  const rows: [string, (s: Summary) => React.ReactNode][] = [
+    ['Cohort overlaps (total)', (s) => total(s.overlaps)],
+    ['Overlaps per cohort', (s) => perCohort(s.overlaps)],
+    ['Preferences met', (s) => s.preferences_met_pct == null ? 'no preference goals' : `${s.preferences_met_pct}% (${s.preferences_met} of ${s.preferences})`],
+    ['Full-time / part-time classes', (s) => `${s.taught_meetings?.['Full-time'] ?? 0} / ${s.taught_meetings?.['Part-time'] ?? 0}${s.taught_meetings?.unknown ? ` (+${s.taught_meetings.unknown} unknown)` : ''}`],
+    ['MWF / TR lectures', (s) => `${s.mwf_tr?.MWF ?? 0} / ${s.mwf_tr?.TR ?? 0}`],
+    ['Department rules broken', (s) => s.dept_broken == null ? '— (run Compare again)' : s.dept_broken.length ? s.dept_broken.join('; ') : 'none'],
+    ['Solve time', (s) => `${s.solve_seconds} s (${s.status})`],
+    ['Checker', (s) => (s.checker ? 'PASS' : `FAIL (${s.checker_problems})`)],
+  ]
+  const warnings = [...new Set([...(a.warnings ?? []), ...(b.warnings ?? [])])]
+  return (
+    <div className="border-b border-line px-3 py-1.5 text-[11px]">
+      <div className="flex flex-wrap items-center gap-2">
+        <span>{line(cmp)}</span>
+        <button className="btn-link" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'hide details' : 'details'}</button>
+      </div>
+
+      {warnings.map((w) => <div key={w} className="text-[#b35c00]">⚠ {w}</div>)}
+      {open && <table className="mt-1 w-full"><thead><tr className="text-left text-muted"><th></th><th>A · Students first</th><th>B · Professors first</th></tr></thead>
+        <tbody>{rows.map(([label, f]) => <tr key={label} className="border-t border-line"><td className="pr-2 text-muted">{label}</td><td>{f(a)}</td><td>{f(b)}</td></tr>)}</tbody></table>}
     </div>
   )
 }

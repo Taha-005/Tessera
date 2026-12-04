@@ -9,7 +9,8 @@
     "lint": "oxlint",
     "typecheck": "tsc -b",
     "preview": "vite preview",
-    "generate:api": "npx --yes --package=openapi-typescript@7.13.0 --package=typescript@5.9.3 openapi-typescript http://127.0.0.1:8000/openapi.json -o src/api/schema.d.ts"
+    "generate:api": "npx --yes --package=openapi-typescript@7.13.0 --package=typescript@5.9.3 openapi-typescript http://127.0.0.1:8000/openapi.json -o src/api/schema.d.ts",
+    "test": "node --test tests/draft.test.ts"
   },
   "dependencies": {
     "@fontsource/open-sans": "^5.2.5",

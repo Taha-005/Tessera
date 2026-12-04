@@ -55,7 +55,7 @@ def empty() -> dict:
         "relaxed": [],          # preference ids the user chose to relax
         "result": None,
         "explanation": None,
-        "settings": {"time_limit": 30},
+        "settings": {"time_limit": 30, "solve_mode": "students_profs"},
         "usage": {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "cost_usd": 0.0, "seconds": 0.0},
         "llm_log": [],
         "history": [],          # offering changes made by conflict fixes
@@ -67,8 +67,12 @@ def empty() -> dict:
         "cards": {},            # professor cards: notes + fields (see api/cards.py)
         "mappings": {},         # approved upload column mappings, by header signature
         "paste_report": None,   # last pasted big text: sentences per card, general, unclear names
+        "assistant": {"messages": [], "log": []},  # the assistant chat and the log of applied changes
+        "draft_result": None,   # a solve the assistant ran (a person decides whether to use it)
         "llm_sent": [],         # audit: masked text sent to the LLM (last 50 messages)
         "planning": None,       # projections, core plan, other-department demand (core/planning.py)
+        "defaults_seeded": [],  # department defaults already added (api/defaults.py); never re-added
+        "compare": None,        # "Compare both": {at, a, b, summary}; either can be opened as the draft
         "saved_at": None,
     }
 
@@ -93,9 +97,16 @@ class Store:
             return empty()
         base = empty()
         base.update({k: v for k, v in data.items() if k in base})
+        from api.cards import migrate_cards  # old card time limits -> available slots
+        migrate_cards(base)
+        base["settings"] = {**empty()["settings"], **base["settings"]}
+        from api.defaults import seed_defaults
+        seed_defaults(base)
         return base
 
     def save(self) -> None:
+        from api.defaults import seed_defaults
+        seed_defaults(self.ws)  # also after a reset or an import
         self.ws["saved_at"] = now()
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(self.ws, indent=1), encoding="utf-8")
@@ -238,15 +249,25 @@ def view(ws: dict) -> dict:
             for who in {s.get("instructor"), *(s.get("teachers") or {}).values()} - {None}:
                 used[who] = used.get(who, 0) + 1
     from core.registrar import person_key
+    from api.defaults import employment_map, last_load, target_checks
     ranks = {person_key(f["last"], f["first"]): f.get("rank") for f in ws.get("faculty", [])}
     rank = {name: ranks.get(person_key(p.get("last", ""), p.get("first", "")))
             for name, p in (ws.get("people") or {}).items()}
-    out["professors"] = [{"name": i, "sections": used.get(i, 0), "rank": rank.get(i)} for i in ws["instructors"]]
+    cards = ws.get("cards") or {}
+    emp = employment_map(ws)
+    out["professors"] = [{"name": i, "sections": used.get(i, 0), "rank": (cards.get(i) or {}).get("rank") or rank.get(i),
+                          "employment": emp.get(i), "target_load": (cards.get(i) or {}).get("target_load"),
+                          "last_load": last_load(ws, i)} for i in ws["instructors"]]
     out["term_errors"] = term_errors(ws)
     from api.cards import card_checks
     out["card_checks"] = card_checks(ws)
+    for n, msgs in target_checks(ws).items():
+        out["card_checks"][n] = out["card_checks"].get(n, []) + msgs
     from api.planning import plan_view
     out["plan_counts"] = plan_view(ws)
+    from core.planning import cap_note
+    for c in out["courses"]:
+        c["cap_note"] = cap_note(c)
     res = ws.get("result")
     if ws.get("planning") and res and res.get("timetable"):
         from core.planning import cohort_report

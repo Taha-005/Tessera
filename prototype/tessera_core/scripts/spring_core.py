@@ -4,7 +4,7 @@ the plan's courses, add the INDE courses (40 seats, TEST VALUE), make the cohort
 and report status, time, checker and the per-cohort check side by side. Writes workspace_spring.json
 (gitignored) holding run B, for the app:  set TESSERA_WORKSPACE=workspace_spring.json
 
-  python scripts/spring_core.py [--time 60]
+  python scripts/spring_core.py [--time 120]
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from api.planning import apply_counts, make_cohort_rules, plan_view  # noqa: E402
-from api.workspace import core_rule, empty, normalize_offering  # noqa: E402
+from api.workspace import core_rule, empty, next_id, normalize_offering  # noqa: E402
 from core.planning import cohort_report, norm_code  # noqa: E402
 from core.registrar import import_registrar  # noqa: E402
 from core.solve import solve  # noqa: E402
@@ -44,8 +44,13 @@ def build() -> dict:
                                               "slot_kinds": ["lecture_MWF", "lecture_TR"]}]})
     ws["instructors"] = sorted({p for c in ws["courses"] for p in c.get("pool", [])})
     normalize_offering(ws)
-    ws["settings"]["time_limit"] = 60  # the soft cohort goal needs about a minute on real Spring
+    ws["settings"]["time_limit"] = 120  # every goal level is reached on real Spring at about 120 s
     make_cohort_rules(ws)
+    # Learned from history + interview: 210's recitations ran 17:00-18:45; "E1 recitations after 5 pm".
+    ws["rules"].append({"id": next_id(ws, "H"), "type": "component_time_window", "hard": True,
+                        "params": {"component": "recitation", "course_id": "EECE 210", "earliest": "17:00"},
+                        "source": "history: EECE 210 recitations ran 17:00-18:45 last year; interview: "
+                                  "E1 recitations after 5 pm", "status": "approved", "origin": "import"})
     return ws
 
 
@@ -70,14 +75,19 @@ def run(ws: dict, label: str, limit: float, soft: bool = True, apart: list | Non
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--time", type=float, default=60)
+    ap.add_argument("--time", type=float, default=120)
     ap.add_argument("--soft", action="store_true", help="computed counts: hard cohort groups only vs + soft overlaps")
     ap.add_argument("--rates", action="store_true", help="suggested take rates applied vs last year's counts")
     a = ap.parse_args()
+    old = ROOT / "workspace_spring.json"
+    if old.exists():
+        prev = (json.loads(old.read_text(encoding="utf-8")).get("result") or {}).get("timetable") or []
+        mx = mixed_from(prev)
+        print(f"BEFORE (saved timetable): professors with lectures on both MWF and TR: {len(mx)} {mx}")
     base = build()
     print("cohort rules:")
     for r in base["rules"]:
-        print(f"  {r['id']}: {', '.join(r['params'].get('course_ids', ['(soft, all cohorts)']))}  <- {r['source']}")
+        print(f"  {r['id']}: {', '.join(r['params'].get('course_ids', [r['type']]))}  <- {r['source']}")
     for n in base["groups_report"]:
         print("  note:", n)
 
@@ -116,9 +126,45 @@ def main():
             c = r["cohorts"][i] if r["cohorts"] else None
             if c and c["sections_without_combination"]:
                 print(f"   {r['label'][:2]} sections in no combination: {c['sections_without_combination']}")
+    realism(planned, out[1])
     planned["result"] = out[1]["res"]
     (ROOT / "workspace_spring.json").write_text(json.dumps(planned, indent=1), encoding="utf-8")
     print("\nsaved workspace_spring.json (run B); changed:", ", ".join(changed))
+
+
+def mixed_from(tt: list[dict]) -> list[str]:
+    """Professors whose lectures are on both MWF-type days and TR."""
+    fam: dict[str, set] = {}
+    for x in tt:
+        if x["component"] == "lecture" and x.get("instructor"):
+            fam.setdefault(x["instructor"], set()).update(
+                {"TR" if set(x["days"]) & set("TR") else None, "MWF" if set(x["days"]) & set("MWF") else None} - {None})
+    return sorted(p for p, f in fam.items() if len(f) > 1)
+
+
+def realism(ws: dict, r: dict) -> None:
+    """Run B: labs / recitations by day and time, who teaches vs last year, overlaps, time, checker."""
+    from collections import Counter
+    from core.planning import cap_note, teach_caps
+    tt = r["res"].get("timetable") or []
+    for cid, part in (("EECE 230", "lab"), ("EECE 210", "recitation")):
+        rows = [x for x in tt if x["course"] == cid and x["component"] == part]
+        print(f"\n{cid} {part}s ({len(rows)}):", ", ".join(f"{t} x{n}" for t, n in sorted(Counter(x["time"] for x in rows).items())))
+    print("\nwho teaches (sections this year / last year / cap):")
+    by = {c["id"]: c for c in ws["courses"]}
+    for cid in ("EECE 290", "EECE 230", "EECE 210"):
+        now = Counter()
+        for x in tt:
+            if x["course"] == cid and x["component"] == "lecture" and x.get("instructor"):
+                now[x["instructor"]] += len(x.get("sections") or [x["section"]])
+        last, caps = by[cid].get("last_year") or {}, teach_caps(by[cid])
+        print(f"  {cid}: " + ", ".join(f"{p} {now.get(p, 0)}/{last.get(p, 0)}/{caps[p]}" for p in sorted(caps))
+              + (f"   NOTE {cap_note(by[cid])}" if cap_note(by[cid]) else ""))
+    res = r["res"]
+    mx = mixed_from(tt)
+    print(f"\nprofessors with lectures on both MWF and TR: {len(mx)} {mx}")
+    print(f"\nover cap: {res.get('over_cap')} sections · day gap: {res.get('day_gap')} · overlaps: {r['overlaps']} "
+          f"(cost {r['overlap_cost']}) · {r['seconds']} s · checker {r['checker']}")
 
 
 def rates_report(base: dict, last: dict, limit: float) -> None:

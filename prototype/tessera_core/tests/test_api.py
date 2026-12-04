@@ -199,8 +199,10 @@ def test_export_and_autosave_restore(tmp_path, llm):
     csv_text = a.get("/api/export/csv").text
     assert csv_text.lstrip("﻿").startswith("Meeting,Course") and "A-1" in csv_text
     from openpyxl import load_workbook
-    wb = load_workbook(io.BytesIO(a.get("/api/export/xlsx").content))
-    assert wb.active.max_row == 5
+    assert a.get("/api/export/xlsx").status_code in (404, 405)  # the old simple Excel export is gone
+    wb = load_workbook(io.BytesIO(a.get("/api/export/schedule").content))
+    off = wb["Offerings"]
+    assert off.auto_filter.ref.startswith("A4:") and off.freeze_panes in ("D5", "E5")
     b = TestClient(create_app(tmp_path / "ws.json", llm))  # "reopen the app"
     ws = b.get("/api/workspace").json()
     assert len(ws["courses"]) == 3 and ws["result"]["status"] == "SOLVED"

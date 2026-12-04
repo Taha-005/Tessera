@@ -73,11 +73,27 @@ def rate_used(plan: dict, course: dict) -> float | None:
     return float(r) if isinstance(r, (int, float)) else None
 
 
+TAKE_RATES = False  # department decision (2026-12-03): take rates off for now; the code stays for later
+
+
 def effective_students(plan: dict, course: dict) -> int:
-    """Students used for section counts: cohorts x take rate (if chosen) + other departments as given."""
+    """Students used for section counts: cohorts x take rate (if chosen and TAKE_RATES) + other departments."""
     ours, other = split_students(plan, course)
-    r = rate_used(plan, course)
+    r = rate_used(plan, course) if TAKE_RATES else None
     return (math.ceil(ours * r) if r is not None else ours) + other
+
+
+E_SEATS = 40  # an e-classroom lab takes 40 students (a normal lab 18)
+E_ROOMS = 3   # e-classrooms in the engineering building: at most 3 e-classroom labs at the same time
+
+
+def lab_part(course: dict) -> str | None:
+    return next(((p.get("name") or p["kind"]) for p in course.get("components", []) if p["kind"] == "lab"), None)
+
+
+def e_count(course: dict) -> int:
+    """How many of the course's lab meetings are e-classrooms (0 when "Add e-classroom" is not ticked)."""
+    return int(course.get("e_classrooms") or 0) if lab_part(course) else 0
 
 
 def part_names(course: dict) -> list[str]:
@@ -93,14 +109,30 @@ def needed(course: dict, n_students: int) -> dict:
     missing = [p for p in parts if not seats.get(p)]
     if missing or not parts:
         return {"missing": missing or ["seats"]}
-    sec_seats = seats.get("section") or min(seats[p] for p in parts)
-    out = {p: max(1, math.ceil(n_students / seats[p])) for p in parts}
-    fewer = [q for q in borderline(course, n_students) if q["answer"] == "fewer"]
-    for q in fewer:  # the department chose overflow for this part: one meeting fewer
-        out[q["part"]] = q["fewer"]
-    if fewer and lecture_only(course):  # a lecture-only course's sections overflow with its lecture
-        sec_seats = max_seats(course).get("section", sec_seats)
-    out["section"] = max(max(1, math.ceil(n_students / sec_seats)), *out.values())
+    cap = {p: max_seats(course).get(p, seats[p]) for p in parts}  # counts use the max room capacity
+    sec_seats = min(cap[p] for p in parts)  # a section is as big as its smallest part (no separate box)
+    out = {p: max(1, math.ceil(n_students / cap[p])) for p in parts}
+    lost = seats_lost(course)
+    if lost:  # someone's sections are smaller (their max students): the main part needs more meetings
+        out[parts[0]] = max(1, math.ceil((n_students + lost) / cap[parts[0]]))
+    k, lab = e_count(course), lab_part(course)
+    if k:  # e-classrooms: labs so that normal x seats + k x 40 >= students; a lecture holds what its labs hold
+        out[lab] = k + max(0, math.ceil((n_students - k * E_SEATS) / cap[lab]))
+        for p in parts:
+            if p != lab and seats[p] > seats[lab]:  # a shared part follows the labs (e.g. 2 labs per lecture)
+                out[p] = max(1, math.ceil(out[lab] / max(1, round(seats[p] / seats[lab]))))
+        out["section"] = max(out.values())  # one section per lab meeting
+    else:
+        out["section"] = max(max(1, math.ceil(n_students / sec_seats)), *out.values())
+    n = out["section"]
+    small = min(seats[p] for p in parts)  # normal seats say which parts are shared (bigger than a section)
+    for p in parts:
+        if seats[p] <= small and not k:  # one per section (e.g. 210's lecture and recitation)
+            out[p] = n
+    for p in parts:  # never a shared lecture with one section alone: the last group takes it (as done in
+        g = out[p]   # past terms, e.g. 11 sections -> 2,2,2,2,3); 17 sections, 9 lectures -> 8 lectures
+        if seats[p] > small and 1 < g < n < 2 * g and not (lost and p == parts[0]):  # capped: smaller groups
+            out[p] = n // 2
     return out
 
 
@@ -119,11 +151,10 @@ def max_seats(course: dict) -> dict:
     kind = {(p.get("name") or p["kind"]): p["kind"] for p in course.get("components", [])}
     out = {}
     for k, v in seats.items():
-        if not v:
+        if not v or k == "section":
             continue
-        lect = lecture_only(course) if k == "section" else kind.get(k) == "lecture"
-        out[k] = round(v * (1 + OVERFLOW)) if lect else v
-    out.update({k: int(v) for k, v in (course.get("max_seats") or {}).items() if v})
+        out[k] = round(v * (1 + OVERFLOW)) if kind.get(k) == "lecture" else v
+    out.update({k: int(v) for k, v in (course.get("max_seats") or {}).items() if v and k != "section"})
     return out
 
 
@@ -132,11 +163,13 @@ def borderline(course: dict, n_students: int) -> list[dict]:
     department, not a decision. Default until answered: the higher count. Labs are never asked."""
     seats, mx = course.get("seats") or {}, max_seats(course)
     out = []
+    if e_count(course):  # with e-classrooms the lectures follow the labs: no overflow question
+        return out
     for p in course.get("components", []):
         name = p.get("name") or p["kind"]
         if p["kind"] != "lecture" or not seats.get(name) or n_students <= 0:
             continue
-        more = math.ceil(n_students / seats[name])
+        more = math.ceil(n_students / mx.get(name, seats[name]))  # counts already use max: rarely asked
         if more > 1 and n_students <= (more - 1) * mx.get(name, seats[name]):
             out.append({"part": name, "students": n_students, "more": more, "fewer": more - 1,
                         "seats": seats[name], "max": mx[name], "empty_if_more": more * seats[name] - n_students,
@@ -148,14 +181,45 @@ def borderline(course: dict, n_students: int) -> list[dict]:
 def overflow(course: dict, n_students: int, have: dict) -> list[str]:
     """Parts whose count only holds the students by using overflow seats (or not even then)."""
     seats, mx = course.get("seats") or {}, max_seats(course)
+    e, lab = e_count(course), lab_part(course)
     out = []
     for k, n in have.items():
-        if not seats.get(k) or not n or n_students <= n * seats[k]:
+        if k == "section" or not seats.get(k) or not n:
+            continue
+        if e and k != lab:  # a lecture holds what its labs hold
+            continue
+        cap = (n - e) * seats[k] + e * E_SEATS if e and k == lab else n * seats[k]
+        if n_students <= cap:
+            continue
+        if e and k == lab:
+            out.append(f"{k}: {n - e} x {seats[k]} + {e} e-classroom x {E_SEATS} = {cap} seats < {n_students} students")
             continue
         per = math.ceil(n_students / n)
         out.append(f"{k}: {n} x {seats[k]} seats < {n_students} students, ~{per} each"
                    + (f" (max {mx.get(k)})" if n_students <= n * mx.get(k, 0) else f" - MORE THAN MAX {mx.get(k)}"))
     return out
+
+
+def student_caps(course: dict, cards: dict) -> dict[str, dict[str, int]]:
+    """People in the pool with a "max students" for this course below its section size:
+    {name: {"students": m, "sections": k}}; k = their max sections for it, else their soft cap (the seat math
+    assumes they teach that many, all capped)."""
+    main = next(iter(part_names(course)), "")
+    size = max_seats(course).get(main, (course.get("seats") or {}).get(main, 0))  # sections fill to max capacity
+    caps, out = teach_caps(course), {}
+    for name in course.get("pool") or []:
+        f = (cards.get(name) or {}).get("fields") or {}
+        cnt = (f.get("counts") or {}).get(course["id"]) or {}
+        m = cnt.get("max_students") or f.get("max_students")  # the course's own number, else the card default
+        if m and size and int(m) < size:
+            out[name] = {"students": int(m), "sections": int(cnt.get("exact") or cnt.get("max") or caps.get(name, 1))}
+    return out
+
+
+def seats_lost(course: dict) -> int:
+    main = next(iter(part_names(course)), "")
+    size = max_seats(course).get(main, (course.get("seats") or {}).get(main, 0))  # sections fill to max capacity
+    return sum(v["sections"] * (size - v["students"]) for v in (course.get("student_caps") or {}).values())
 
 
 def counts(course: dict, n_students: int) -> dict:
@@ -193,12 +257,61 @@ def rebuild(course: dict, want: dict) -> dict:
             size, extra = divmod(n, g)
             groups, i = [], 0
             for k in range(g):
-                step = size + (1 if k < extra else 0)
+                step = size + (1 if k >= g - extra else 0)  # the last groups take the extra sections
                 groups.append(ids[i:i + step])
                 i += step
             p["groups"] = groups
         comps.append(p)
     return {**course, "components": comps, "sections": [{"id": x} for x in ids]}
+
+
+def default_slot_kinds(kind: str, slot_kinds: dict) -> list[str]:
+    """Slot kinds for a new lab / recitation: single-day patterns; labs the longest, recitations ~1h45."""
+    single = {k: v for k, v in slot_kinds.items() if all(len(d) == 1 for d in v["day_patterns"])}
+    if not single:
+        return []
+    if kind == "lab":
+        top = max(v["minutes"] for v in single.values())
+        return sorted(k for k, v in single.items() if v["minutes"] == top)
+    mid = [k for k, v in single.items() if 90 <= v["minutes"] < 150]
+    return sorted(mid) or [min(single, key=lambda k: single[k]["minutes"])]
+
+
+def set_part(course: dict, kind: str, on: bool, slot_kinds: dict) -> dict:
+    """Add (one per section, TA-taught, seats to enter) or remove a lab / recitation part."""
+    if kind not in ("lab", "recitation"):
+        raise ValueError("only a lab or a recitation can be added or removed")
+    comps = [dict(p) for p in course.get("components", [])]
+    have = [p for p in comps if p["kind"] == kind]
+    if on and not have:
+        comps.append({"kind": kind, "name": kind, "slot_kinds": default_slot_kinds(kind, slot_kinds), "teacher": "ta"})
+    elif not on and have:
+        if len(comps) == len(have):
+            raise ValueError(f"{course['id']} has no other part: it cannot lose its {kind}")
+        names = {p.get("name") or p["kind"] for p in have}
+        comps = [p for p in comps if p["kind"] != kind]
+        course = {**course, **{f: {k: v for k, v in (course.get(f) or {}).items() if k not in names}
+                               for f in ("seats", "max_seats", "plan_override", "borderline")}}
+        course["sections"] = [{**x, "parts": [n for n in x["parts"] if n not in names]} if x.get("parts") else x
+                              for x in course["sections"]]
+        if kind == "lab":
+            course.pop("e_classrooms", None)  # e-classrooms are labs: no lab, no e-classroom
+    return {**course, "components": comps}
+
+
+def teach_caps(course: dict) -> dict[str, int]:
+    """Soft cap per person in the pool: the department's own number, else last year's sections + 1."""
+    last, own = course.get("last_year") or {}, course.get("caps") or {}
+    return {p: int(own.get(p, last.get(p, 0) + 1)) for p in dict.fromkeys(course.get("pool") or [])}
+
+
+def cap_note(course: dict) -> str | None:
+    """Shown on the course when the pool's caps add up to fewer sections than the pool must teach."""
+    caps = teach_caps(course)
+    n = sum(1 for s in course.get("sections", []) if not s.get("instructor"))
+    if not caps or sum(caps.values()) >= n:
+        return None
+    return f"caps cover {sum(caps.values())} of {n} sections: raise someone's cap or add a teacher"
 
 
 def cohort_rules(plan: dict, offered: set[str]) -> tuple[list[dict], list[str]]:
