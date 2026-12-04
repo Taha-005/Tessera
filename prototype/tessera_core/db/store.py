@@ -22,6 +22,7 @@ import threading
 from dataclasses import dataclass
 
 from db import workspace as dbw
+from db.start_term import seat_edits, seat_values
 from db.engine import ensure_ready, transaction
 from db.errors import Refused
 from db.workspace import Stale
@@ -39,6 +40,9 @@ SERVER = "server"  # saves made outside a request (background jobs)
 KEEP_SAVES = 500   # how many recent saves (version, client) are remembered for the stale check
 
 
+EXTRA_KEYS = ("start_report",)  # entry keys added by the data foundation (Store._load would drop them)
+
+
 class Entry(dict):
     """The workspace dict, plus the entry's version for the view (`db_version`); behaves as a plain dict."""
 
@@ -52,7 +56,7 @@ def loaded(data: dict) -> dict:
     from api.workspace import empty
     from db.rules import ensure_scopes
     base = empty()
-    base.update({k: v for k, v in data.items() if k in base})
+    base.update({k: v for k, v in data.items() if k in base or k in EXTRA_KEYS})
     migrate_cards(base)
     base["settings"] = {**empty()["settings"], **(base.get("settings") or {})}
     seed_defaults(base)
@@ -71,6 +75,7 @@ class DbStore:
         self._saves: list[tuple[int, str]] = []   # (version, client) of saves since `_base`
         self._base = 0                           # the version loaded; saves before it are unknown
         self._stored: dict[str, str] = {}        # top-level key -> JSON as last stored (for "changed")
+        self._seats: dict = {}                   # seat inputs as last stored (for the seats edit history)
         self._hooks = Hooks()
 
     # ------------------------------------------------------------------ loading
@@ -96,6 +101,7 @@ class DbStore:
         self.term_id, self.version, self._ws = tid, version, ws
         self._saves, self._base = [], version
         self._stored = {} if not row else {k: _dump(v) for k, v in row.data.items()}
+        self._seats = seat_values(ws)
 
     def reload(self) -> None:
         with self.lock:
@@ -143,6 +149,11 @@ class DbStore:
             ensure_scopes(ws)
             ws["saved_at"] = now()
             client = info.client if info else SERVER
+            seats = seat_values(ws)
+            old_ids = {c for c, _, _ in self._seats}
+            ws["history"] = (ws.get("history") or []) + seat_edits(
+                {k: v for k, v in self._seats.items() if k[0] in seats_courses(ws)},
+                {k: v for k, v in seats.items() if k[0] in old_ids}, client, ws["saved_at"])
             try:
                 with transaction(self.engine()) as s:
                     data = self._hooks.persist(s, self.term_id, ws)
@@ -154,7 +165,7 @@ class DbStore:
             except Stale:
                 self.reload()  # another process saved: take its copy, refuse ours
                 raise
-            self.version, self._stored = new, dumped
+            self.version, self._stored, self._seats = new, dumped, seats
             ws.db_version = new
             self._saves = (self._saves + [(new, client)])[-KEEP_SAVES:]
             self._base = max(self._base, self._saves[0][0] - 1) if len(self._saves) == KEEP_SAVES else self._base
@@ -226,6 +237,10 @@ class Hooks:
 
     def resolve(self, s, term_id: str, data: dict) -> dict:
         return data
+
+
+def seats_courses(ws: dict) -> set[str]:
+    return {c["id"] for c in ws.get("courses") or []}
 
 
 def _dump(v) -> str:

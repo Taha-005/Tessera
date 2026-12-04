@@ -8,6 +8,7 @@ import { ProfessorsTab } from './components/Professors'
 import { SolvePanel, shownResult } from './components/Solve'
 import { Timetable } from './components/Timetable'
 import { AssistantPanel, DraftBanner } from './components/Assistant'
+import { CorePlanCheck, StartReportPanel, StartTermPanel } from './components/NewTerm'
 import { AssistantProvider, ConfirmProvider, sync, useAssistant, useChange, useConfirm, useStale, useStatus, useWorkspace } from './state'
 
 export default function App() {
@@ -191,8 +192,8 @@ function Workbench({ ws }: { ws: Workspace }) {
         ))}
       </nav>
       <main className="min-h-0 flex-1 overflow-y-auto bg-frame p-2">
-        {tab === 'planning' && <PlanningTab ws={ws} />}
-        {tab === 'courses' && <><SeatsTable ws={ws} /><OfferingPanel ws={ws} /></>}
+        {tab === 'planning' && <><CorePlanCheck ws={ws} /><PlanningTab ws={ws} /></>}
+        {tab === 'courses' && <><StartTermPanel ws={ws} /><StartReportPanel ws={ws} /><SeatsTable ws={ws} /><OfferingPanel ws={ws} /></>}
         {tab === 'professors' && <ProfessorsTab ws={ws} />}
         {tab === 'rules' && <div className="flex flex-col gap-2"><NotesPanel ws={ws} /><RulesPanel ws={ws} /></div>}
         {tab === 'timetable' && <div className="flex h-full min-h-[70vh] flex-col"><DraftBanner ws={ws} /><SolvePanel ws={ws} timetable={<Timetable ws={ws} />} /></div>}

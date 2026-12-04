@@ -20,6 +20,7 @@ from api import models as m
 from db import documents as docs
 from db import catalogue, changes, history, imports, llm_log, planning, schedules
 from db import rules as dbrules
+from db import start_term
 from db import workspace as dbw
 from db import reference as ref
 from db.engine import ensure_ready, transaction
@@ -118,6 +119,63 @@ async def import_workspace_file(term_id: str, req: Request, file: UploadFile = F
         ensure_ready()
         version = req.app.state.store.put_entry(term_id, data, replace)
     return {"term_id": term_id, "version": version, "replaced": replace}
+
+
+@router.post("/terms/{term_id}/start-from/{source_term_id}")
+def start_term_from(term_id: str, source_term_id: str, req: Request, replace: bool = False):
+    """Build a term's workspace from another term's (normally last year's same term): the offering's structure,
+    permanent rules, cards to re-approve, proposed teachers, the term's core plan. Refused if the term already
+    has a workspace, unless replace=true."""
+    store = req.app.state.store
+    with errors():
+        ensure_ready()
+        source, _ = store.entry_for(source_term_id)
+        if source is None:
+            raise NotFound(f"term {source_term_id} has no workspace to start from")
+        with transaction(ensure_ready()) as s:
+            if source_term_id == term_id:
+                raise Refused("a term cannot start from itself")
+            dbw.term_status_for_import(s, term_id, replace)
+            entry = start_term.build_entry(s, source, source_term_id, term_id)
+        version = store.put_entry(term_id, entry, replace)
+    rep = entry["start_report"]
+    return {"term_id": term_id, "version": version, "from_term": source_term_id,
+            "changed_structure": rep["changed_structure"], "proposed": rep["proposed"], "notes": rep["notes"],
+            "rules_copied": rep["rules_copied"]}
+
+
+@router.post("/workspace/proposed-teachers", response_model=m.Workspace)
+def decide_proposed_teacher(body: dict, req: Request):
+    """Approve (joins the can-teach list) or reject a teacher proposed when the term was started."""
+    from api.routes import _out
+    store = req.app.state.store
+    with errors(), store.lock:
+        start_term.decide_teacher(store.ws, str(body.get("course_id", "")), str(body.get("name", "")),
+                                  bool(body.get("approve", True)))
+        store.save()
+        return _out(store)
+
+
+@router.get("/course-formats")
+def course_formats():
+    with tx() as s:
+        return start_term.list_formats(s)
+
+
+@router.put("/course-formats/{code}")
+def set_course_format(code: str, req: Request, body: dict | None = None):
+    """Make a course's format the usual one: from the body's `format`, else from the current term's course."""
+    fmt = (body or {}).get("format")
+    if fmt is None:
+        store = req.app.state.store
+        with store.lock:
+            course = next((c for c in store.ws["courses"] if c["id"] == code), None)
+            fmt = start_term.format_of(course) if course else None
+        if fmt is None:
+            raise HTTPException(404, f"the current term has no course {code}")
+    with tx() as s:
+        row = start_term.set_format(s, code, fmt)
+        return {"course_code": row.course_code, "format": row.format, "updated_at": row.updated_at}
 
 
 @router.get("/ranks")

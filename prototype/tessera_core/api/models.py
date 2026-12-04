@@ -239,6 +239,7 @@ class Workspace(BaseModel):
     compare: dict[str, Any] | None = None  # "Compare both": {at, a, b, summary: {a, b}}
     draft_result: Result | None = None  # a solve the assistant ran: a draft until a person uses it
     saved_at: str | None
+    start_report: dict[str, Any] | None = None  # how this term was started from another (db/start_term.py)
     version: int | None = None  # the term entry's version in the database: send it back as X-Workspace-Version
 
 

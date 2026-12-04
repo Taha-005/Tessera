@@ -580,3 +580,17 @@ class AppSetting(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     current_term_id: Mapped[str | None] = mapped_column(ForeignKey("term.id"))
     __table_args__ = (CheckConstraint("id = 1", name="one_row"),)
+
+
+# ------------------------------------------------------------------ data foundation B3: course format
+
+
+class CourseFormat(Base):
+    """A course's usual structure, kept across terms: {"components": [...parts...], "sections": n}. A new term's
+    offering starts from it; a term may differ (its own entry), and the difference is reported."""
+
+    __tablename__ = "course_format"
+    course_code: Mapped[str] = mapped_column(Text, primary_key=True)
+    format: Mapped[dict] = mapped_column(JSON, nullable=False)
+    updated_at: Mapped[str] = mapped_column(Text, nullable=False)
+    __table_args__ = (CheckConstraint(CODE_OK.replace("code", "course_code"), name="code"),)
