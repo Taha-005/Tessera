@@ -68,7 +68,8 @@ def list_terms(req: Request):
 
 @router.post("/terms")
 def add_term(body: dict):
-    with tx() as s:
+    """Create a term (refused with 422 if it exists or the season/year is wrong); it starts with no workspace."""
+    with errors(), tx() as s:
         t = ref.add_term(s, str(body.get("season", "")), str(body.get("academic_year", "")),
                          str(body.get("status") or "planning"))
         return {"id": t.id, "name": t.name}

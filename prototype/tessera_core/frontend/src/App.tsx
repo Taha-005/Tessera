@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { api, errorText, type Workspace } from './api/client'
+import { academicYear, bannerCode, type Season } from './terms'
 import { OfferingPanel } from './components/Offering'
 import { PlanningTab, SeatsTable } from './components/Planning'
 import { NotesPanel, RulesPanel } from './components/Rules'
@@ -113,7 +114,9 @@ function TermPicker() {
   const terms = useQuery({ queryKey: ['terms'], queryFn: async () => ((await api.GET('/api/db/terms')).data ?? []) as TermRow[] })
   const [error, setError] = useState<string | null>(null)
   const current = terms.data?.find((t) => t.current)
+  const [adding, setAdding] = useState(false)
   const pick = async (id: string) => {
+    if (id === NEW_TERM) { setAdding(true); setError(null); return }
     const t = terms.data?.find((x) => x.id === id)
     if (!t || t.current) return
     if (!(await confirm(`Switch to ${t.name}?`, <>Every window of the app then shows {t.name}.{t.has_workspace ? '' : ' It has no workspace yet: it starts empty.'}</>, 'Switch term'))) return
@@ -126,14 +129,63 @@ function TermPicker() {
   }
   if (!terms.data?.length) return null
   return (
+    <span className="flex items-center gap-2">
     <label className="flex items-center gap-1" title={error ?? 'The term every window shows'}>
       <span className="text-white/75">Term</span>
       <select className="h-7 rounded-[3px] border border-white/40 bg-white/10 px-2 text-white" value={current?.id ?? ''}
         onChange={(e) => pick(e.target.value)} aria-label="Term">
         {terms.data.map((t) => <option key={t.id} value={t.id} className="text-ink">{t.name} ({t.id})</option>)}
+        <option value={NEW_TERM} className="text-ink">+ New term…</option>
       </select>
       {error && <span className="text-[#ffd7d7]">{error}</span>}
     </label>
+    {adding && <NewTermForm existing={terms.data.map((t) => t.id)} onClose={() => setAdding(false)} />}
+    </span>
+  )
+}
+
+const NEW_TERM = '__new__'
+
+/** Create a term, then switch to it; it starts empty and offers "Start from another term" on the Courses tab. */
+function NewTermForm({ existing, onClose }: { existing: string[]; onClose: () => void }) {
+  const qc = useQueryClient()
+  const [thisYear] = useState(() => new Date().getFullYear())
+  const [season, setSeason] = useState<Season>('fall')
+  const [start, setStart] = useState(thisYear)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const year = academicYear(start)
+  const code = bannerCode(season, start)
+  const exists = existing.includes(code)
+  const create = async () => {
+    setBusy(true); setError(null)
+    const made = await api.POST('/api/db/terms', { body: { season, academic_year: year } })
+    if (!made.data) { setBusy(false); setError(errorText(made.error)); return }
+    const sw = await api.PUT('/api/db/terms/current', { body: { term_id: code } })
+    setBusy(false)
+    if (!sw.data) { setError(errorText(sw.error)); await qc.invalidateQueries({ queryKey: ['terms'] }); return }
+    const d = sw.data as { id: string; version: number }
+    sync.switched(d.id, d.version)
+    await qc.invalidateQueries()
+    onClose()
+  }
+  return (
+    <span className="flex items-center gap-1 rounded-[3px] bg-white/10 px-2 py-0.5" role="group" aria-label="New term">
+      <select className="h-6 rounded-[3px] px-1 text-ink" value={season} onChange={(e) => setSeason(e.target.value as Season)} aria-label="Season">
+        <option value="fall">Fall</option>
+        <option value="spring">Spring</option>
+      </select>
+      <select className="h-6 rounded-[3px] px-1 text-ink" value={start} onChange={(e) => setStart(Number(e.target.value))} aria-label="Academic year">
+        {[-1, 0, 1, 2].map((k) => thisYear + k).map((y) => <option key={y} value={y}>{academicYear(y)}</option>)}
+      </select>
+      <span className="text-white/75">= {code}</span>
+      <button className="h-6 rounded-[3px] bg-white px-2 text-brand disabled:opacity-50" disabled={busy || exists} onClick={create}
+        title={exists ? 'This term already exists: pick it in the list' : undefined}>
+        {busy ? 'Creating…' : exists ? 'Exists' : 'Create'}
+      </button>
+      <button className="h-6 px-1 text-white/75" onClick={onClose} aria-label="Cancel">✕</button>
+      {error && <span className="text-[#ffd7d7]">{error}</span>}
+    </span>
   )
 }
 
