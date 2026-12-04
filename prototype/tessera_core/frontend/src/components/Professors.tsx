@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { api, type Workspace } from '../api/client'
 import { useAssistant, useChange, useDraft } from '../state'
+import { QuestionLine } from './Question'
 import { UploadButton } from './Upload'
 
 type Slot = { days: string; start: string; end: string }
@@ -13,7 +14,7 @@ type Fields = {
 }
 type Other = { text: string; rule_id?: string | null; rule_note?: string }
 type Card = { notes: string; status: string; error?: string | null; fields: Fields & { can_teach?: string[] }; from: Record<string, string>
-  questions?: string[]; other?: Other[]; read_notes?: string; answers?: { question: string; answer: string; at?: string }[]
+  questions?: string[]; other?: Other[]; read_notes?: string; answers?: { question: string; answer: string; at?: string; dismissed?: boolean; hidden?: boolean }[]
   history?: { text: string; at?: string | null }[]; stale?: string[]; trace?: { text: string; to: string }[]; other_notes?: Other[]
   faculty_check?: Record<string, { card_value: string; faculty_value: string; card_at?: string | null; faculty_at?: string | null }> }
 
@@ -61,7 +62,7 @@ export function ProfessorsTab({ ws }: { ws: Workspace }) {
               <div key={n} className="border-t border-line py-1">
                 <b className="text-ink">{n}</b>{' '}
                 {c.status === 'failed' && <span className="text-brand">could not be read: {c.error} </span>}
-                {(c.questions ?? []).map((q) => <QuestionReply key={q} name={n} card={c} q={q} />)}
+                {(c.questions ?? []).map((q) => <CardQuestion key={q} name={n} q={q} />)}
                 {(c.other ?? []).map((o) => <div key={o.text} className="text-muted">other note: “{o.text}”{o.rule_id ? <> → proposed rule <b>{o.rule_id}</b> (Rules tab)</> : ' (comment for people)'}{o.rule_note ? ` — ${o.rule_note}` : ''}</div>)}
                 {(c.stale ?? []).map((k) => (
                   <div key={k} className="text-[#b35c00]">⚠ {k}: not in current notes — keep or remove?{' '}
@@ -151,13 +152,13 @@ function ProfCard({ ws, name, rank, employment, card }: { ws: Workspace; name: s
           {(history.length > 0 || (card.answers ?? []).length > 0) && <div className="mb-1 max-h-28 overflow-auto rounded-[2px] border border-line bg-strip px-2 py-1 text-[11px]">
             {history.length > 1 && <button className="btn-link text-[11px]" onClick={() => setEarlier(!earlier)}>{earlier ? 'hide earlier' : `show earlier (${history.length - 1})`}</button>}
             {shownHistory.map((h, i) => <div key={i}><span className="text-muted">{h.at ? h.at.slice(0, 10) : 'earlier'}:</span> {h.text}</div>)}
-            {(card.answers ?? []).map((a, i) => <div key={`a${i}`} className="text-muted">Q: {a.question} → <b className="text-ink">A: {a.answer}</b></div>)}
+            {(card.answers ?? []).map((a, i) => <div key={`a${i}`} className="text-muted">Q: {a.question} → {a.dismissed ? <i>dismissed</i> : <b className="text-ink">A: {a.answer}</b>}</div>)}
           </div>}
           {(card.trace ?? []).length > 0 && <details className="mb-1 text-[11px]"><summary className="cursor-pointer text-link">Where each sentence went ({(card.trace ?? []).length})</summary>
             {(card.trace ?? []).map((t, i) => <div key={i} className={t.to === 'not placed' ? 'text-brand' : ''}>“{t.text}” → {t.to}</div>)}</details>}
           {(card.other_notes ?? []).length > 0 && <div className="mb-1 text-[11px]"><span className="text-muted">Other notes:</span> {(card.other_notes ?? []).map((o) => o.text + (o.rule_id ? ` (rule ${o.rule_id})` : '')).join(' · ')}</div>}
           <div className="mb-0.5 text-[11px] text-muted">{(card.history ?? []).length ? 'Add a note (kept under the earlier ones, with the date)' : 'Notes (an email, a message, your own words)'}</div>
-          <textarea rows={2} className="field min-h-[44px] w-full resize-none overflow-hidden py-1 leading-5" placeholder="e.g. only TR, not before 10, prefers mornings, max 3 sections"
+          <textarea id={notesId(name)} rows={2} className="field min-h-[44px] w-full resize-none overflow-hidden py-1 leading-5" placeholder="e.g. only TR, not before 10, prefers mornings, max 3 sections"
             {...draft.bind} ref={grow} onInput={(e) => grow(e.currentTarget)} />
           <div className="mt-1 text-[11px] text-muted">Can teach</div>
           <div className="flex flex-wrap gap-1">
@@ -175,7 +176,10 @@ function ProfCard({ ws, name, rank, employment, card }: { ws: Workspace; name: s
           {(f.can_teach ?? []).filter((x) => !teaches.includes(x)).length > 0 &&
             <div className="text-[11px] text-[#b35c00]">From notes, waiting for approval: also {(f.can_teach ?? []).filter((x) => !teaches.includes(x)).join(', ')} <Decide on={decide('can_teach')} /></div>}
           {teaches.length === 0 && !(f.can_teach ?? []).length && <div className="text-[11px] text-[#b35c00]">Nothing to teach yet.</div>}
-          {(card.questions ?? []).map((q) => <QuestionReply key={q} name={name} card={card} q={q} />)}
+          {(card.questions ?? []).map((q) => <CardQuestion key={q} name={name} q={q} />)}
+          {(card.answers ?? []).filter((a) => !a.hidden).map((a, i) => (
+            <QuestionLine key={`a${i}`} question={a.question} answer={a.answer} status={a.dismissed ? 'dismissed' : 'answered'}
+              hide={() => () => api.POST('/api/cards/{name}/hide-answer', { params: { path: { name } }, body: { question: a.question } })} />))}
         </div>
         <div className="flex flex-col gap-1.5 text-[12px]">
           <Row label="Days" tag={card.from.days} decide={decide('days')}>
@@ -335,24 +339,22 @@ function PasteBox({ ws }: { ws: Workspace }) {
   )
 }
 
-/** One of the agent's questions on a card: answer here (saved on the card, the card is read again and the fields come
- * back "from notes" for approval) or in the assistant for a longer back-and-forth. */
-function QuestionReply({ name, card, q }: { name: string; card: Card; q: string }) {
-  const change = useChange()
-  const assistant = useAssistant()
-  const [text, setText] = useState('')
-  const send = () => { const a = text.trim(); if (a) change.mutate(() => api.POST('/api/cards/{name}/answer', { params: { path: { name } }, body: { question: q, answer: a } })) }
+const notesId = (name: string) => `card-notes-${name.replace(/\W+/g, '-')}`
+
+/** The card's notes box, focused and in view (the note a question came from is corrected or added to there). */
+function editCardNote(name: string) {
+  const el = document.getElementById(notesId(name)) as HTMLTextAreaElement | null
+  el?.scrollIntoView({ block: 'center' })
+  el?.focus()
+}
+
+/** One of the agent's questions on a card, in the same line as on the Rules tab. Send saves the answer on the card
+ * and reads the card again (fields come back "from notes" for approval); Dismiss drops it unanswered (logged). */
+function CardQuestion({ name, q }: { name: string; q: string }) {
   return (
-    <div className="mt-1 text-[11px]">
-      <div className="text-[#b35c00]">❓ {q}</div>
-      <div className="flex items-center gap-1">
-        <input className="field h-6 flex-1" placeholder="Your answer…" aria-label={`Answer: ${q}`} value={text} onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter') send() }} />
-        <button className="btn h-6" disabled={!text.trim() || change.isPending} onClick={send}>Reply</button>
-        <button className="btn-link" onClick={() => assistant.show(name, `About ${name}'s card note “${card.notes}”, you asked: “${q}”. My answer: `)}>Reply in assistant</button>
-      </div>
-      {change.isError && <div className="text-brand">{change.error.message}</div>}
-    </div>
+    <QuestionLine question={q} status="open" edit={() => editCardNote(name)}
+      send={(answer) => () => api.POST('/api/cards/{name}/answer', { params: { path: { name } }, body: { question: q, answer } })}
+      dismiss={() => () => api.POST('/api/cards/{name}/dismiss', { params: { path: { name } }, body: { question: q } })} />
   )
 }
 

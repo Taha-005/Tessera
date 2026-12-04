@@ -24,7 +24,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from api import models as m
-from api.workspace import next_id, now, rule_problems, view
+from api.workspace import next_id, now, rule_problems, save_logged, view
 
 router = APIRouter(prefix="/api/cards")
 FIELDS = ("days", "slots", "blocked", "preference", "max_load", "counts", "can_teach", "max_students")
@@ -355,7 +355,8 @@ def _read_batch(app, names: list[str]) -> None:
         for n in names:
             c = card(ws, n)
             commit_notes(c)
-            answers = [f"Q: {a['question']} A: {a['answer']}" for a in c.get("answers") or []]
+            answers = [f"Q: {a['question']} A: " + ("(dismissed by the department: do not ask it again)"
+                                                     if a.get("dismissed") else a["answer"]) for a in c.get("answers") or []]
             notes = "\n".join(texts(c))
             # Only the notes go through name matching. Answers are about THIS card's professor (never matched;
             # PrivateLLM still hides every known name before the call).
@@ -467,6 +468,42 @@ def answer(name: str, body: AnswerIn, req: Request):
         s.save()
     _start(req.app, [name])
     with s.lock:
+        return view(s.ws)
+
+
+class QuestionIn(BaseModel):
+    question: str
+
+
+@router.post("/{name}/dismiss", response_model=m.Workspace)
+def dismiss(name: str, body: QuestionIn, req: Request):
+    """Drop one of the agent's questions without answering it (logged). The card is not read again; the next
+    reading is told the question was dismissed, so it is not asked again."""
+    s = req.app.state.store
+    with s.lock:
+        c = card(s.ws, name)
+        if body.question not in (c.get("questions") or []):
+            raise HTTPException(404, "no such open question on this card")
+        c["questions"].remove(body.question)
+        c.setdefault("answers", []).append({"question": body.question, "answer": "", "dismissed": True, "at": now()})
+        if c.get("status") == "needs" and not (c["questions"] or c.get("other") or c.get("stale")
+                                               or any(t["to"] == "not placed" for t in c.get("trace") or [])):
+            c["status"] = "done"
+        save_logged(s, "card", name, {"question": body.question, "status": "dismissed"})
+        return view(s.ws)
+
+
+@router.post("/{name}/hide-answer", response_model=m.Workspace)
+def hide_answer(name: str, body: QuestionIn, req: Request):
+    """Remove an answered or dismissed question from view; it stays in the card's note history."""
+    s = req.app.state.store
+    with s.lock:
+        hit = [a for a in card(s.ws, name).get("answers") or [] if a["question"] == body.question]
+        if not hit:
+            raise HTTPException(404, "no answered question like that on this card")
+        for a in hit:
+            a["hidden"] = True
+        s.save()
         return view(s.ws)
 
 

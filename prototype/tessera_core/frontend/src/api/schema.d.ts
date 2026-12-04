@@ -273,6 +273,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/questions/{qid}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dismiss Question
+         * @description Drop an open question without answering it. Nothing is sent to the agent; the dismissal is logged.
+         */
+        post: operations["dismiss_question_api_questions__qid__dismiss_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/questions/{qid}/hide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Hide Question
+         * @description Remove an answered or dismissed question from view; it stays in the notes' history.
+         */
+        post: operations["hide_question_api_questions__qid__hide_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/rules": {
         parameters: {
             query?: never;
@@ -628,6 +668,47 @@ export interface paths {
          *     is read again with the notes + answers; the fields come back "from notes" for approval as usual.
          */
         post: operations["answer_api_cards__name__answer_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cards/{name}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dismiss
+         * @description Drop one of the agent's questions without answering it (logged). The card is not read again; the next
+         *     reading is told the question was dismissed, so it is not asked again.
+         */
+        post: operations["dismiss_api_cards__name__dismiss_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cards/{name}/hide-answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Hide Answer
+         * @description Remove an answered or dismissed question from view; it stays in the card's note history.
+         */
+        post: operations["hide_answer_api_cards__name__hide_answer_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1044,7 +1125,10 @@ export interface paths {
          */
         get: operations["list_terms_api_db_terms_get"];
         put?: never;
-        /** Add Term */
+        /**
+         * Add Term
+         * @description Create a term (refused with 422 if it exists or the season/year is wrong); it starts with no workspace.
+         */
         post: operations["add_term_api_db_terms_post"];
         delete?: never;
         options?: never;
@@ -2077,7 +2161,19 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "open" | "answered";
+            status: "open" | "answered" | "dismissed";
+            /**
+             * Hidden
+             * @default false
+             */
+            hidden: boolean;
+            /** At */
+            at?: string | null;
+        };
+        /** QuestionIn */
+        QuestionIn: {
+            /** Question */
+            question: string;
         };
         /** Rejected */
         Rejected: {
@@ -2931,6 +3027,68 @@ export interface operations {
             };
         };
     };
+    dismiss_question_api_questions__qid__dismiss_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                qid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workspace"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    hide_question_api_questions__qid__hide_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                qid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workspace"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     add_rule_api_rules_post: {
         parameters: {
             query?: never;
@@ -3492,6 +3650,76 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["api__cards__AnswerIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workspace"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dismiss_api_cards__name__dismiss_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuestionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workspace"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    hide_answer_api_cards__name__hide_answer_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuestionIn"];
             };
         };
         responses: {

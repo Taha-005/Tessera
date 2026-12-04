@@ -1,9 +1,11 @@
 """Professor names never reach the LLM: code replaces them with P01, P02... and maps them back.
 
 Matching (done by code, before any LLM call):
-- a professor is found by last name, first name, full name or the on-screen name ("Rizzo A."),
-  ignoring case, accents, hyphens/spaces ("Abou-Samra" = "Abou Samra") and titles (dr, dr., prof);
-- a small typo ("Rizo") is accepted only when exactly ONE professor is close;
+- a professor is found by last name, full name or the on-screen name ("Rizzo A."), as whole words and
+  exactly, ignoring only case, accents, hyphens/spaces ("Abou-Samra" = "Abou Samra") and titles (dr, prof);
+  never by similarity: "same" is not "Sami";
+- a first name alone counts only right after a title ("Dr Sami"); as a lone word it is left as it is
+  ("Sami" in a sentence may be anything); "Sami Karaki" and "Karaki" always count;
 - a name that matches several professors, or a word after a title (dr X) that matches nobody, is NOT
   sent: it comes back as a question for the person ("Who is 'Rizo'?").
 - names shorter than 3 letters (test ids like "x", "k") are not treated as names.
@@ -21,7 +23,7 @@ import unicodedata
 from agent.llm import LLMError
 
 TITLES = {"dr", "doctor", "prof", "professor", "mr", "mrs", "ms", "miss"}
-# Words that look like names to a typo matcher but are scheduling vocabulary.
+# Scheduling words that are never taken for an unknown person after a title ("dr (unknown person)").
 COMMON = {"after", "before", "lecture", "lectures", "labs", "lab", "mornings", "morning", "afternoon", "afternoons",
           "prefers", "prefer", "would", "likes", "teach", "teaches", "monday", "tuesday", "wednesday", "thursday",
           "friday", "sections", "section", "comes", "only", "early", "late", "evening", "students", "every",
@@ -41,18 +43,6 @@ def fold(s: str) -> str:
     return "".join(ch for ch in s.lower() if ch.isalnum())
 
 
-def _distance(a: str, b: str, cap: int = 3) -> int:
-    if abs(len(a) - len(b)) > cap:
-        return cap + 1
-    prev = list(range(len(b) + 1))
-    for i, ca in enumerate(a, 1):
-        cur = [i]
-        for j, cb in enumerate(b, 1):
-            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
-        prev = cur
-    return prev[-1]
-
-
 class Pseudonyms:
     def __init__(self, names: list[str], full: dict[str, dict] | None = None):
         """names: on-screen names ("Rizzo A."); full: optional {name: {"last", "first"}} from the import."""
@@ -60,14 +50,17 @@ class Pseudonyms:
         self.code = {n: f"P{i:02d}" for i, n in enumerate(self.names, 1)}
         self.name_of = {c: n for n, c in self.code.items()}
         self.forms: dict[str, set[str]] = {}  # folded form -> names it may mean
+        self.first_only: dict[str, set[str]] = {}  # folded first name -> names it is ONLY the first name of
         for n in self.names:
             parts = (full or {}).get(n) or {}
             last = parts.get("last") or re.sub(r"\s+[A-Z]\.$", "", n)
             first = parts.get("first") or ""
-            for form in {n, last, first, f"{first} {last}", f"{last} {first}"}:
-                f = fold(form)
+            named = {fold(x) for x in (n, last, f"{first} {last}", f"{last} {first}")}
+            for f in named | {fold(first)}:
                 if len(f) >= 3:
                     self.forms.setdefault(f, set()).add(n)
+            if len(fold(first)) >= 3 and fold(first) not in named:
+                self.first_only.setdefault(fold(first), set()).add(n)
 
     @classmethod
     def from_term(cls, term_raw: dict) -> Pseudonyms:
@@ -85,30 +78,21 @@ class Pseudonyms:
             if fold(words[i][2]) in TITLES:
                 i += 1
                 continue
+            after_title = i > 0 and fold(words[i - 1][2]) in TITLES
             hit = None
             for n in (3, 2, 1):
                 if i + n > len(words):
                     continue
                 f = fold("".join(w[2] for w in words[i:i + n]))
-                if f in self.forms:
-                    hit = (words[i][0], words[i + n - 1][1], self.forms[f], "exact", n)
+                names = self.forms.get(f, set()) - (set() if after_title else self.first_only.get(f, set()))
+                if names:
+                    hit = (words[i][0], words[i + n - 1][1], names, "exact", n)
                     break
             if hit:
                 yield hit[:4]
                 i += hit[4]
                 continue
-            w = words[i][2]
-            f = fold(w)
-            after_title = i > 0 and fold(words[i - 1][2]) in TITLES
-            if len(f) >= 4 and f not in COMMON:
-                # A typo is one edit (two only for long names) AND keeps the first letter:
-                # "rizo" -> Rizzo, "Nassor" -> Nassar; but "Haddad" is NOT read as "Khadra".
-                close = {n for form, ns in self.forms.items() if len(form) >= 4 and form[0] == f[0]
-                         and _distance(f, form) <= (1 if len(form) < 8 else 2) for n in ns}
-                if close:
-                    yield words[i][0], words[i][1], close, "typo"
-                    i += 1
-                    continue
+            f = fold(words[i][2])
             if after_title and len(f) >= 3 and f not in COMMON:
                 yield words[i][0], words[i][1], set(), "unknown"
             i += 1
@@ -168,8 +152,8 @@ class PrivateLLM:
         return getattr(self.inner, "model", None)
 
     def chat_json(self, messages: list[dict], step: str = "") -> dict:
-        # "trusted" = text written by our code with no names in it (e.g. a system prompt): not masked
-        # (a typo matcher would turn ordinary words into codes), but still checked for leaks below.
+        # "trusted" = text written by our code with no names in it (e.g. a system prompt): not masked,
+        # but still checked for leaks below.
         masked = [{"role": m["role"], "content": m["content"] if m.get("trusted") else self.names.mask(m["content"])}
                   for m in messages]
         for m in masked:
