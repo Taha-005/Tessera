@@ -183,9 +183,11 @@ def _respond(req: Request, s, user_id: str):
         ids = [a["id"] for a in user.get("attachments") or []]
         documents = _documents(chat_, before, ids)
     text, history = user.get("text") or "", _history(before)
+    strangers = A.unknown_people(text, ws["instructors"])  # "Dr Khoury" when there is no Khoury: tell the LLM
     llm = _llm(req, term_raw(ws))
     try:
-        out = A.turn(llm, T.catalog(), T.overview(ws), history, text or DOC_REQUEST, user.get("focus"),
+        out = A.turn(llm, T.catalog(), T.overview(ws), history,
+                     (text or DOC_REQUEST) + (A.unknown_note(strangers) if strangers else ""), user.get("focus"),
                      lambda name, args: T.call(ws, name, args), documents,
                      lambda items: [(i, r["error"]) for i, r in enumerate(T.run_changes(ws, items, stop=False)[1])
                                     if not r["ok"]])
@@ -197,7 +199,9 @@ def _respond(req: Request, s, user_id: str):
             s.save()
         raise _llm_failed(e) from None
     reply = {"id": uuid.uuid4().hex[:8], "role": "assistant", "text": out["reply"], "at": now(),
-             "reads": out["reads"], "problems": out["problems"], **({"repaired": True} if out.get("repaired") else {})}
+             "reads": out["reads"], "problems": out["problems"] + ([f"not on the professor list: {', '.join(strangers)}"]
+                                                                    if strangers else []),
+             **({"repaired": True} if out.get("repaired") else {})}
     with s.lock:
         add_usage(s.ws, llm)
         items = out["propose"]

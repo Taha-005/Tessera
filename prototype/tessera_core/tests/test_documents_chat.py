@@ -362,3 +362,21 @@ def test_an_empty_field_where_none_was_is_not_shown_as_a_change(tmp_path):
     c = app(tmp_path, s)
     diff = last(c.post("/api/assistant/chat", json={"text": "x"}).json())["proposal"]["changes"][0]["diff"]
     assert [d["what"] for d in diff] == ["EECE 380 pool"]
+
+
+def test_unknown_people():
+    from agent.assistant import unknown_people
+    profs = ["Nassar", "Haddad A.", "k", "x"]
+    assert unknown_people("Dr Khoury teaches 380, dr k too, Prof. Haddad and Dr NASSAR agree; ms Saab, Dr Khoury", profs) \
+        == ["Khoury", "Saab"]
+    assert unknown_people("no titles here: Khoury and k", profs) == []
+
+
+def test_a_name_not_on_the_list_is_told_to_the_llm_and_shown(tmp_path):
+    s = Script({"reply": "There is no professor Khoury. Who do you mean?"}, {"reply": "ok"})
+    c = app(tmp_path, s)
+    msg = last(c.post("/api/assistant/chat", json={"text": "Dr Khoury teaches EECE 380"}).json())
+    assert "'Khoury' is not on this term's professor list" in s.seen[0][-1]["content"]
+    assert msg["problems"] == ["not on the professor list: Khoury"]
+    c.post("/api/assistant/chat", json={"text": "What does Dr Nassar teach?"})
+    assert "Note from the app" not in s.seen[1][-1]["content"]  # a listed professor: no note

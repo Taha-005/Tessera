@@ -11,6 +11,7 @@ One turn:
 from __future__ import annotations
 
 import json
+import re
 from typing import Any, Callable
 
 from agent.llm import NotJSON
@@ -110,6 +111,28 @@ def tool_text(catalog: list[dict]) -> str:
 def _clip(obj: Any) -> str:
     s = json.dumps(obj, ensure_ascii=False, default=str)
     return s if len(s) <= RESULT_CHARS else s[:RESULT_CHARS] + " ...(cut)"
+
+
+_TITLED = re.compile(r"\b(?:dr|prof|professor|mr|mrs|ms)\.?\s+([^\W\d_]+(?:[-'’][^\W\d_]+)*)", re.IGNORECASE)
+
+
+def unknown_people(text: str, professors: list[str]) -> list[str]:
+    """Names written after a title ("Dr Khoury") that are not on the professor list (case aside; "Haddad"
+    counts for "Haddad A."). Seen in a real run: the LLM took "Dr Khoury" for the professor "k"."""
+    known = {p.casefold() for p in professors} | {p.split()[0].casefold() for p in professors if p.split()}
+    out: list[str] = []
+    for m in _TITLED.finditer(text or ""):
+        name = m.group(1)
+        if name.casefold() not in known and name not in out:
+            out.append(name)
+    return out
+
+
+def unknown_note(names: list[str]) -> str:
+    """A fact from the app for the LLM, added to the person's message."""
+    return ("\n\n(Note from the app: " + ", ".join(f"'{n}'" for n in names) +
+            (" is" if len(names) == 1 else " are") + " not on this term's professor list. Do not treat "
+            + ("it" if len(names) == 1 else "them") + " as any listed professor; say so and ask.)")
 
 
 def documents_text(documents: list[dict]) -> str:
