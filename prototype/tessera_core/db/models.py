@@ -1,13 +1,14 @@
 """Database tables (SQLAlchemy 2.x). Changed only together with a new Alembic migration.
 
 Allowed values are CHECK constraints, required fields are NOT NULL, foreign keys are enforced
-(db/engine.py turns them on for every connection).
+(db/engine.py turns them on for every connection). One line per table: db/README.md.
 """
 
 from __future__ import annotations
 
-from sqlalchemy import MetaData
-from sqlalchemy.orm import DeclarativeBase
+from sqlalchemy import (Boolean, CheckConstraint, ForeignKey, ForeignKeyConstraint, Integer, MetaData, String,
+                        Text, UniqueConstraint, text)
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 NAMING = {"ix": "ix_%(column_0_label)s", "uq": "uq_%(table_name)s_%(column_0_N_name)s",
           "ck": "ck_%(table_name)s_%(constraint_name)s", "fk": "fk_%(table_name)s_%(column_0_name)s_%(referred_table_name)s",
@@ -16,3 +17,149 @@ NAMING = {"ix": "ix_%(column_0_label)s", "uq": "uq_%(table_name)s_%(column_0_N_n
 
 class Base(DeclarativeBase):
     metadata = MetaData(naming_convention=NAMING)
+
+
+def _in(col: str, values) -> str:
+    return f"{col} IN ({', '.join(repr(v) for v in values)})"
+
+
+SEASONS = ("fall", "spring", "summer")
+TERM_STATUS = ("history", "planning", "approved")
+PERSON_KINDS = ("full_time", "part_time")
+COURSE_KINDS = ("lecture", "lab")
+ROLES = ("admin", "scheduler", "viewer")
+CODE_OK = "code = upper(code) AND code = trim(code) AND code LIKE '% %'"
+
+# ------------------------------------------------------------------ stage 2: reference tables
+
+
+class Term(Base):
+    """A term, keyed by its Banner code: 202710 = Fall 2026-27, 202720 = Spring, 202730 = Summer."""
+
+    __tablename__ = "term"
+    id: Mapped[str] = mapped_column(String(6), primary_key=True)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    season: Mapped[str] = mapped_column(Text, nullable=False)
+    academic_year: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False, server_default="planning")
+    approved_version_id: Mapped[int | None] = mapped_column(Integer)  # FK to schedule_version (stage 8)
+    __table_args__ = (
+        CheckConstraint(_in("season", SEASONS), name="season"),
+        CheckConstraint(_in("status", TERM_STATUS), name="status"),
+        CheckConstraint("academic_year GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]' AND "
+                        "CAST(substr(academic_year, 6, 2) AS INTEGER) = (CAST(substr(academic_year, 1, 4) AS INTEGER) + 1) % 100",
+                        name="academic_year"),
+        # Banner code = second calendar year + 10 fall / 20 spring / 30 summer
+        CheckConstraint("id GLOB '[0-9][0-9][0-9][0-9][123]0' AND "
+                        "CAST(substr(id, 1, 4) AS INTEGER) = CAST(substr(academic_year, 1, 4) AS INTEGER) + 1 AND "
+                        "substr(id, 5, 2) = CASE season WHEN 'fall' THEN '10' WHEN 'spring' THEN '20' ELSE '30' END",
+                        name="banner_code"),
+    )
+
+
+class Rank(Base):
+    """Academic ranks (editable list; a 'courses required per term' column can be added later)."""
+
+    __tablename__ = "rank"
+    name: Mapped[str] = mapped_column(Text, primary_key=True)
+    __table_args__ = (CheckConstraint("trim(name) <> ''", name="name"),)
+
+
+class Person(Base):
+    """A faculty member. display_name = last name, or 'Last F.' when two people share a last name."""
+
+    __tablename__ = "person"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    last: Mapped[str] = mapped_column(Text, nullable=False)
+    first: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    key: Mapped[str] = mapped_column(Text, nullable=False, unique=True)  # same person across files
+    display_name: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    rank: Mapped[str] = mapped_column(ForeignKey("rank.name", onupdate="CASCADE"), nullable=False)
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("1"))
+    __table_args__ = (
+        CheckConstraint(_in("kind", PERSON_KINDS), name="kind"),
+        CheckConstraint("trim(last) <> ''", name="last"),
+        CheckConstraint("trim(display_name) <> ''", name="display_name"),
+    )
+
+
+class Course(Base):
+    """Every course code. Lab = the code ends in L (EECE 435L); lecture otherwise (EECE 435, EECE 503P)."""
+
+    __tablename__ = "course"
+    code: Mapped[str] = mapped_column(Text, primary_key=True)
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    __table_args__ = (
+        UniqueConstraint("code", "kind", name="uq_course_code_kind"),  # target of the lecture/lab FKs
+        CheckConstraint(_in("kind", COURSE_KINDS), name="kind"),
+        CheckConstraint(CODE_OK, name="code"),
+        CheckConstraint("(kind = 'lab') = (substr(code, -1) = 'L')", name="lab_ends_in_l"),
+    )
+
+
+def _detail_args(kind: str, table: str):
+    return (
+        ForeignKeyConstraint(["code", "kind"], ["course.code", "course.kind"], onupdate="CASCADE", ondelete="CASCADE",
+                             name=f"fk_{table}_code_course"),
+        CheckConstraint(f"kind = '{kind}'", name="kind"),
+        CheckConstraint("number BETWEEN 0 AND 999", name="number"),
+        CheckConstraint("prefix = upper(trim(prefix)) AND prefix <> ''", name="prefix"),
+        CheckConstraint("substr(code, 1, length(prefix) + 4) = prefix || ' ' || printf('%03d', number)",
+                        name="code_matches"),
+        CheckConstraint("credits IS NULL OR credits >= 0", name="credits"),
+    )
+
+
+class LectureCourse(Base):
+    """Lecture course details. Independent from labs: 435 and 435L are never linked by number."""
+
+    __tablename__ = "lecture_course"
+    code: Mapped[str] = mapped_column(Text, primary_key=True)
+    kind: Mapped[str] = mapped_column(Text, nullable=False, server_default="lecture")
+    prefix: Mapped[str] = mapped_column(Text, nullable=False)
+    number: Mapped[int] = mapped_column(Integer, nullable=False)
+    title: Mapped[str | None] = mapped_column(Text)
+    credits: Mapped[int | None] = mapped_column(Integer)
+    department: Mapped[str | None] = mapped_column(Text)
+    __table_args__ = _detail_args("lecture", "lecture_course")
+
+
+class LabCourse(Base):
+    """Lab course details. number has no L (321L -> 321)."""
+
+    __tablename__ = "lab_course"
+    code: Mapped[str] = mapped_column(Text, primary_key=True)
+    kind: Mapped[str] = mapped_column(Text, nullable=False, server_default="lab")
+    prefix: Mapped[str] = mapped_column(Text, nullable=False)
+    number: Mapped[int] = mapped_column(Integer, nullable=False)
+    title: Mapped[str | None] = mapped_column(Text)
+    credits: Mapped[int | None] = mapped_column(Integer)
+    department: Mapped[str | None] = mapped_column(Text)
+    __table_args__ = _detail_args("lab", "lab_course")
+
+
+class CrossList(Base):
+    """Two codes that are the same class in a term. Stored once, smaller code first; never a code with itself."""
+
+    __tablename__ = "cross_list"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    term_id: Mapped[str] = mapped_column(ForeignKey("term.id"), nullable=False)
+    course_code: Mapped[str] = mapped_column(ForeignKey("course.code", onupdate="CASCADE"), nullable=False)
+    also_code: Mapped[str] = mapped_column(ForeignKey("course.code", onupdate="CASCADE"), nullable=False)
+    __table_args__ = (
+        UniqueConstraint("term_id", "course_code", "also_code", name="uq_cross_list_pair"),
+        CheckConstraint("course_code <> also_code", name="not_itself"),
+        CheckConstraint("course_code < also_code", name="one_order"),
+    )
+
+
+class User(Base):
+    """People who use the app (not used yet)."""
+
+    __tablename__ = "user"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    role: Mapped[str] = mapped_column(Text, nullable=False)
+    __table_args__ = (CheckConstraint(_in("role", ROLES), name="role"),
+                      CheckConstraint("trim(name) <> ''", name="name"))

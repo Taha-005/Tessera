@@ -11,3 +11,16 @@ One line each: the choice, then why. Newest stage last.
 - Test fixtures live in `tests/db_helpers.py` (imported by each `test_db_*.py`), not in `tests/conftest.py`: existing files stay untouched.
 - Each test copies one database upgraded once per session: same schema as Alembic produces, much faster than upgrading per test.
 - `files/` is ignored only at this folder's top (`/files/`); `*.db` everywhere.
+
+## Stage 2: reference tables
+- `term` checks its Banner code against season and academic year in SQL (CHECK), so a wrong code can never be stored.
+- `person.key` added (folded last name + first word of the first name, as `core/registrar.person_key`): finds the same person across files and makes a duplicate person impossible (UNIQUE).
+- `person.first` is NOT NULL with default '' (some lists may have only a last name).
+- display names are recomputed for everyone (active or not) after each new person, in two steps so a swap never trips the UNIQUE index.
+- `course.kind` must agree with the code: lab exactly when the code ends in L (CHECK). Lecture/lab details reference `(code, kind)` so lab details can never hang off a lecture code.
+- `credits` stored as whole numbers (nullable); `department` defaults to the code's prefix.
+- A bare number means EECE (`310` -> `EECE 310`), as `core/planning.norm_code` does.
+- `find_lab` / `find_lecture` return a list (e.g. 503 and 503P are two lectures with one number).
+- `cross_list` keeps the smaller code first (CHECK `course_code < also_code`), so both orders are one pair and UNIQUE refuses duplicates.
+- No "courses required per term" column on `rank` yet: adding a nullable column later is one small migration.
+- A `changes.log()` hook is called by every write function from the start; it writes rows once `change_log` exists (stage 9).
