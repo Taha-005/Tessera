@@ -18,7 +18,8 @@ from core import checker
 from core.input_check import check_constraints, check_term
 from core.planning import E_ROOMS, teach_caps
 from core.term import Meeting, Section, Term, load_term
-from core.translate import GROUPS, TIME_FILTERS, apply_time_filter, canonical, exempt_pairs, resolve_auto, with_rule_settings
+from core.translate import (GROUPS, TIME_FILTERS, apply_time_filter, blocked_parts, canonical, exempt_pairs, resolve_auto,
+                            with_rule_settings)
 
 
 class _Ctx:
@@ -43,6 +44,7 @@ class _Ctx:
                 self.model.AddExactlyOne(self.a[m.id].values())
         self.penalties: list[tuple[int, cp_model.IntVar, str]] = []
         self.overlaps: list[tuple[int, cp_model.IntVar, str]] = []  # cohort overlap level
+        self.blocks: list[tuple[int, cp_model.IntVar, str]] = []  # few_blocks: (weight, slot used, rule id)
         self.overlap_count: list[tuple[int, cp_model.IntVar]] = []  # (cohorts taking both, clash) per pair
         self.fulltime: list[tuple[str, int, cp_model.IntVar]] = []   # (full-timer, target, classes below it)
         self.day_balance: list[tuple[int, cp_model.IntVar]] = []     # (lectures, MWF/TR excess)
@@ -159,11 +161,11 @@ _LOWER = ["gap", "balance", "same_time", "days", "mixed_days", "mwf_tr", "dept_s
 ORDER = {
     # B "Students + professors": overlaps > full-timers first > professor preferences > department soft rules >
     # MWF/TR balance > professor day pattern > day spread > same-time spread > balance between teachers.
-    "students_profs": _LOWER + ["preference", "fulltime", "overlap"],
+    "students_profs": _LOWER + ["preference", "fulltime", "blocks", "overlap"],
     # A "Students first", pass 1: professor preferences left out.
-    "students": _LOWER + ["fulltime", "overlap"],
+    "students": _LOWER + ["fulltime", "blocks", "overlap"],
     # A, pass 2: the overlap total is fixed at pass 1's; preferences only use the freedom left (lowest level).
-    "students_pass2": ["preference"] + _LOWER + ["fulltime", "overlap"],
+    "students_pass2": ["preference"] + _LOWER + ["fulltime", "blocks", "overlap"],
 }
 ORDER["weights"] = ORDER["students_profs"]
 MODES = ("students", "students_profs", "weights")
@@ -204,8 +206,9 @@ def _build(term: Term, constraints: list[dict], optimize: bool, mode: str = "stu
             GROUPS[con["type"]](ctx, con)
 
     if optimize:
-        # 1. same-time spread: the main meetings of one course at different times.
-        mains = [mt for mt in term.meetings if mt.main]
+        # 1. same-time spread: the main meetings of one course at different times (not parts grouped in blocks).
+        grouped = blocked_parts(term, constraints)
+        mains = [mt for mt in term.meetings if mt.main and (mt.course, mt.name) not in grouped]
         spread = [ctx.meeting_clash(a, b) for a, b in combinations(mains, 2) if a.course == b.course]
         # 2. day spread: each course's labs / recitations evenly over the days they may use (max - min per day).
         days, day_max = [], 0
@@ -289,6 +292,7 @@ def _build(term: Term, constraints: list[dict], optimize: bool, mode: str = "stu
                   "dept_soft": (sum(w * v for w, v in dept), sum(w for w, _ in dept)),
                   "preference": (sum(w * v for w, v in pref), sum(w for w, _ in pref)),
                   "fulltime": (sum(v for _, _, v in ctx.fulltime), sum(t for _, t, _ in ctx.fulltime)),
+                  "blocks": (sum(w * v for w, v, _ in ctx.blocks), sum(w for w, _, _ in ctx.blocks)),
                   "overlap": (sum(w * v for w, v, _ in ctx.overlaps), sum(w for w, _, _ in ctx.overlaps))}
         # Strict order in ONE objective: each level's unit weight is one more than the largest possible total
         # of everything below it (bounds from the data). Empty levels are skipped so the weights stay small.
@@ -396,7 +400,7 @@ def solve(term_source, constraints: list[dict], time_limit: float = 60, seed: in
         ctx = _build(term, active, optimize=True, mode="students", hint=(start or {}).get("hint"),
                      overlap_cap=(start or {}).get("overlap"), count_cap=(start or {}).get("overlap_count"))
         solver, st = _run(ctx, time_limit * pass1_share, seed)
-        passes.append({"pass": 1, "goal": "fewest overlaps, preferences left out", "seconds": round(solver.WallTime(), 2),
+        passes.append({"pass": 1, "goal": "fewest conflicts, preferences left out", "seconds": round(solver.WallTime(), 2),
                        "status": solver.StatusName(st), "started_from": "B's timetable" if start else None,
                        "overlap": int(solver.Value(ctx.level_exprs["overlap"]))
                        if st in (cp_model.OPTIMAL, cp_model.FEASIBLE) and "overlap" in ctx.level_exprs else None})
@@ -405,7 +409,7 @@ def solve(term_source, constraints: list[dict], time_limit: float = 60, seed: in
             ctx2 = _build(term, active, optimize=True, mode="students_pass2", overlap_cap=cap, hint=_picked(ctx, solver),
                           count_cap=_count(ctx, solver))
             solver2, st2 = _run(ctx2, time_limit * (1 - pass1_share), seed)
-            passes.append({"pass": 2, "goal": "preferences, overlap total kept at pass 1's", "overlap_cap": cap,
+            passes.append({"pass": 2, "goal": "preferences, conflict total kept at pass 1's", "overlap_cap": cap,
                            "seconds": round(solver2.WallTime(), 2), "status": solver2.StatusName(st2)})
             if st2 in (cp_model.OPTIMAL, cp_model.FEASIBLE):
                 ctx, solver, st = ctx2, solver2, (cp_model.OPTIMAL if st == cp_model.OPTIMAL and st2 == cp_model.OPTIMAL

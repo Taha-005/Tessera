@@ -42,7 +42,7 @@ def test_full_schedule_offerings_grid_and_legend():
     grid = wb["Major courses"]
     cells = {c.value: c for r in grid.iter_rows() for c in r if c.value}
     assert cells["8-9"].fill.fgColor.rgb.endswith("FF0000")          # 311-1 and 340-1 both MWF 8: same cohort
-    assert "Overlaps EECE 3" in cells["8-9"].comment.text
+    assert "Conflicts with EECE 3" in cells["8-9"].comment.text
     times = [c.value for r in grid.iter_rows() for c in r if isinstance(c.value, str) and "-" in c.value]
     assert len(times) == 5                                                # grid total = meetings
     assert cells["330"].fill.fgColor.rgb.endswith("FFC000")              # only CSE E2 takes 330

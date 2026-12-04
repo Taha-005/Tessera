@@ -161,7 +161,7 @@ export function DraftBanner({ ws }: { ws: Workspace }) {
   return (
     <div className="mb-2 flex flex-wrap items-center gap-2 rounded-[3px] border border-[#e0b44c] bg-[#fff8e6] px-3 py-2 text-[12px]">
       <b>Draft timetable from the assistant:</b> {s.status} in {s.stats?.total_seconds ?? '?'} s · checker {s.check ? (s.check.passed ? 'PASS' : 'FAIL') : '—'}
-      {s.over_cap != null && <> · over cap {s.over_cap}</>}{s.cohort_overlap && <> · overlaps {s.cohort_overlap.pairs}</>}
+      {s.over_cap != null && <> · over cap {s.over_cap}</>}{s.cohort_overlap && <> · conflicts {s.cohort_overlap.pairs}</>}
       <span className="text-muted">The timetable below is unchanged until you choose.</span>
       <button className="btn-primary ml-auto" onClick={() => change.mutate(() => api.POST('/api/assistant/draft/use'))}>Use this draft</button>
       <button className="btn-link" onClick={() => change.mutate(() => api.POST('/api/assistant/draft/discard'))}>Discard</button>

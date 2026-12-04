@@ -271,11 +271,11 @@ def parallel_capacity(raw: dict, constraints: list[dict], course_id: str) -> tup
     return len(mts), len(slots)
 
 
-def count_buckets(raw: dict, constraints: list[dict], p: dict) -> dict:
+def count_buckets(raw: dict, constraints: list[dict], p: dict, term=None) -> dict:
     """A count rule's numbers from the term data: allowed options of the part (after the hard time rules), its
     buckets (one per slot / day / start) and the formula names sections, slots, days, starts."""
     from core.term import load_term
-    term = load_term(with_rule_settings(raw, constraints))
+    term = term or load_term(with_rule_settings(raw, constraints))
     rules = [c for c in constraints if c["type"] in TIME_FILTERS and c["type"] not in BY_TEACHER and c.get("hard", True)]
     mts = [m for m in term.meetings if m.course == p["course_id"] and m.name == p["part"]]
     allowed = sorted({o for m in mts for o in m.options if all(TIME_FILTERS[c["type"]](c["params"], m, o) for c in rules)},
@@ -298,12 +298,12 @@ def in_bucket(per: str, key, o: TimeOption) -> bool:
     return key in o.days if per == "day" else o.start == key
 
 
-def resolve_count(raw: dict, constraints: list[dict], c: dict) -> dict:
+def resolve_count(raw: dict, constraints: list[dict], c: dict, term=None) -> dict:
     """The rule with its formulas evaluated now (min rounds up, max rounds down), under c["count"]."""
     import math
 
     from core.formula import evaluate
-    b = count_buckets(raw, constraints, c["params"])
+    b = count_buckets(raw, constraints, c["params"], term)
     lo, hi = c["params"].get("min"), c["params"].get("max")
     b["min"] = None if lo is None else max(0, math.ceil(evaluate(lo, b["env"]) - 1e-9))
     b["max"] = None if hi is None else math.floor(evaluate(hi, b["env"]) + 1e-9)
@@ -313,8 +313,14 @@ def resolve_count(raw: dict, constraints: list[dict], c: dict) -> dict:
 def resolve_auto(raw: dict, constraints: list[dict]) -> list[dict]:
     """max_parallel "max": "auto" -> ceil(sections / allowed slots), recomputed at every solve (e.g. 13 / 10 -> 2);
     count rules -> their formulas evaluated from the term data."""
-    out = []
+    out, term = [], None
     for c in constraints:
+        if c["type"] == "count" and not c["params"].get("course_id"):  # every course with that part, one each
+            from core.term import load_term
+            term = term or load_term(with_rule_settings(raw, constraints))
+            for course in sorted({m.course for m in term.meetings if m.name == c["params"]["part"]}):
+                out.append(resolve_count(raw, constraints, {**c, "params": {**c["params"], "course_id": course}}, term))
+            continue
         if c["type"] == "count":
             c = resolve_count(raw, constraints, c)
         elif c["type"] == "max_parallel" and c["params"].get("max") == "auto":
@@ -363,6 +369,37 @@ def apply_count(ctx, con: dict) -> None:
                 off = m.NewIntVar(0, len(here) + max(bound, 0), f"{con['id']} {key} {'short' if low else 'over'}")
                 m.Add(off >= (bound - n if low else n - bound))
                 ctx.penalties.append((con["weight"] * ctx.SOFT_SCALE, off, con["id"]))
+
+
+def blocked_parts(term, constraints: list[dict]) -> set[tuple[str, str]]:
+    """(course, part) pairs a few_blocks rule groups (no course_id = every course with that part)."""
+    out = set()
+    for c in constraints:
+        if c["type"] == "few_blocks":
+            p = c["params"]
+            out |= {(m.course, m.name) for m in term.meetings
+                    if m.name == p["part"] and (not p.get("course_id") or m.course == p["course_id"])}
+    return out
+
+
+def apply_few_blocks(ctx, con: dict) -> None:
+    """Soft, own level (below cohort conflicts, above professor preferences): each distinct (days, start) that a
+    course's `part` sections use costs the weight, so sections run in parallel blocks (different professors)
+    instead of one time each. Parallel sections of one course are never a conflict (a student takes one)."""
+    p = con["params"]
+    for course, part in sorted(blocked_parts(ctx.term, [con])):
+        mts = [m for m in ctx.term.meetings if m.course == course and m.name == part]
+        if len(mts) < 2:
+            continue
+        slots: dict[tuple[str, int], list] = {}
+        for m in mts:
+            for i, o in enumerate(m.options):
+                slots.setdefault((o.days, o.start), []).append(ctx.x[m.id][i])
+        for (d, s), xs in sorted(slots.items()):
+            used = ctx.model.NewBoolVar(f"{con['id']} {course} {p['part']} uses {d} {s}")
+            for x in xs:
+                ctx.model.AddImplication(x, used)
+            ctx.blocks.append((con["weight"], used, con["id"]))
 
 
 def apply_spread(ctx, con: dict) -> None:
@@ -486,5 +523,5 @@ def apply_day_balance(ctx, con: dict) -> None:
 
 
 GROUPS = {"cohort_overlap": apply_cohort_overlap, "no_clash_group": apply_no_clash_group, "teach_count": apply_teach_count,
-          "max_load": apply_max_load, "max_parallel": apply_max_parallel, "count": apply_count, "spread": apply_spread, "fixed_section": apply_fixed_section, "fulltime_first": apply_fulltime_first,
+          "max_load": apply_max_load, "max_parallel": apply_max_parallel, "count": apply_count, "few_blocks": apply_few_blocks, "spread": apply_spread, "fixed_section": apply_fixed_section, "fulltime_first": apply_fulltime_first,
           "day_balance": apply_day_balance}

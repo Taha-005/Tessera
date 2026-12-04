@@ -326,8 +326,8 @@ def _grid(sh, ws: dict, rows: list[dict], only: str | None, ini: dict[str, str],
                         a.fill = BLUE
                 if hit:
                     a.fill = RED
-                    a.comment = Comment("Overlaps " + ", ".join(hit), "Tessera")
-                    notes.append(f"{c} {t}: overlaps {', '.join(hit)}")
+                    a.comment = Comment("Conflicts with " + ", ".join(hit), "Tessera")
+                    notes.append(f"{c} {t}: conflicts with {', '.join(hit)}")
                 lines += len(g)
             max_rows = max(max_rows, len(entries))
             col += 2
@@ -341,7 +341,7 @@ def _legend(wb: Workbook, ws: dict, ini: dict[str, str], notes: list[str], used:
     sh = wb.create_sheet("Legend")
     bold = Font(name=FONT, bold=True, size=11)
     sh["A1"], sh["A1"].font = "Colours", bold
-    for i, (fill, text) in enumerate([(RED, "Red cell: overlaps another course of the same cohort (allowed lab exceptions included); the cell note says which"),
+    for i, (fill, text) in enumerate([(RED, "Red cell: conflicts with another course of the same cohort (allowed lab exceptions included); the cell note says which"),
                                       (BLUE, "Light blue cell: no instructor assigned yet"),
                                       (ORANGE, "Orange course header: only one cohort of that year takes it (it can share slots with other cohorts' courses)")], start=2):
         sh.cell(i, 1).fill = fill
@@ -364,7 +364,7 @@ def _legend(wb: Workbook, ws: dict, ini: dict[str, str], notes: list[str], used:
     sh.freeze_panes = "A7"
     if notes:
         r += 2
-        sh.cell(r, 1, "Overlaps").font = bold
+        sh.cell(r, 1, "Conflicts").font = bold
         for x in notes:
             r += 1
             sh.cell(r, 2, x)

@@ -70,6 +70,8 @@ CASES = [
     ("430L labs only on Tuesday and Thursday at 2pm",
      [("allowed_starts", True, {"course_id": "EECE 430L", "part": "lab", "days": "TR", "starts": ["14:00"]})]),
     ("Sampleton prefers not to teach after 2 pm", [("instructor_time_window", False, {"instructor_id": "Sampleton", "latest": "14:00"})]),
+    ("group the sections of 311", [("few_blocks", False, {"course_id": "EECE 311", "part": "lecture"})]),
+    ("no more than 3 lecture sections of a course at once", [("count", True, {"part": "lecture", "per": "slot", "max": 3})]),
 ]
 
 
