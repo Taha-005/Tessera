@@ -40,7 +40,7 @@ with; one final case, declared before any run on it, is kept for a single run at
 | A term as offered (sections, times, lecturers), one CSV per term | AUB's public class search (Banner), subject EECE, retrieved 2026-11-14 by Mohamad El Ajouz. For every term the number of sections extracted equals the total the site reports | No (kept locally) |
 | Last year's same term (structure, who taught) | As above | No |
 | Projections, core plan per cohort, other departments' demand | The department's planning workbook for the term (for Spring 2026-27: sent to the team on 2026-12-01) | No |
-| Professor preferences and who-can-teach | `card_baseline.json`, built by `history.py` / `profiles.py` from earlier terms only | No |
+| Professor preferences and who-can-teach | `card_baseline.json`, built by `scripts/history.py` then `scripts/profiles.py` (in the app folder) from earlier terms only | No |
 
 Terms available: Fall and Spring from 2024-25 to 2026-27. Summer terms are left out: Tessera plans fall and
 spring. Only totals go into `reports/` (no section ids); each report records the commit, a fingerprint (sha256)
@@ -147,3 +147,13 @@ python eval/harness.py --term-label "Spring 2026-27" --season spring \
 
 `--private-out` must be outside the repository (it holds real names); the harness refuses otherwise.
 The final case is run once, with `--final` added, on a committed version.
+
+Building the history baseline for a term (from the app folder; the outputs hold real names, so write them outside
+the repository). The fourth argument lists the terms left out; for the final case, Spring 2025-26 and every later
+term:
+
+```bash
+python scripts/history.py <registrar_all_terms.csv> <department_sheets.xlsx> <outside>/history.json \
+  "Spring 2025-26,Fall 2026-27,Spring 2026-27"
+python scripts/profiles.py <outside>/history.json <outside>/profiles.xlsx <outside>/card_baseline.json
+```
