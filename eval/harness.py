@@ -329,6 +329,23 @@ def machine() -> dict:
             "solver_threads": int(m.group(1)) if m else None}
 
 
+def machine() -> dict:
+    """The conditions every number was measured under: system, processor, cores, solver threads, versions."""
+    import os
+    import platform
+    try:
+        threads = int(re.search(r"num_workers\s*=\s*(\d+)", (APP / "core" / "solve.py").read_text()).group(1))
+    except (OSError, AttributeError):
+        threads = None
+    try:
+        from importlib.metadata import version
+        ortools = version("ortools")
+    except Exception:  # noqa: BLE001
+        ortools = None
+    return {"system": f"{platform.system()} {platform.release()}", "processor": platform.processor() or platform.machine(),
+            "cores": os.cpu_count(), "solver_threads": threads, "python": platform.python_version(), "ortools": ortools}
+
+
 def commit() -> str:
     import subprocess
     try:
@@ -397,7 +414,7 @@ def evaluate(a) -> dict:
                     print(f"{task:5} {mode:14} limit={limit:<5} seed={seed} {s['status']:17} {secs:7.1f}s "
                           f"overlaps={s.get('overlapping_section_pairs')} prefs={s.get('preferences_met')}/"
                           f"{s.get('preferences')}", flush=True)
-    return {"term": a.term_label, "season": a.season, "commit": commit(), "final": a.final, "machine": machine(),
+    return {"term": a.term_label, "season": a.season, "commit": commit(), "final": a.final, "machine": machine(), "machine": machine(),
             "inputs": {"target": [a.target.name, sha(a.target)], "previous": [a.previous.name, sha(a.previous)],
                        "workbook": [a.workbook.name, sha(a.workbook)],
                        "baseline": [a.baseline.name, sha(a.baseline)] if a.baseline else None,

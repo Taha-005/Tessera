@@ -124,6 +124,18 @@ that term, which can delay graduation; a double-booked lecturer or room is found
 forces a change once students have registered. Those are the costly errors; preferences are a trade-off a
 person decides.
 
+## Operating constraints and how each is measured
+
+| Constraint | Why it matters | Measured by | Where |
+|---|---|---|---|
+| **Re-solve time** | After each round of professor answers the timetable is solved again, and the rounds go on until registration; staff wait for each solve | Seconds per solve; the time-limit test (15 to 240 s) | `reports/evaluation-results.md`: the Seconds column and the time-limit table |
+| **AI cost** | Every note read and every repair round is a paid call to the AI provider | Cost per correct note, counting every call: wrong readings and failed calls included (`eval/agent_eval.py`) | `reports/agent-eval*.json`, after the AI run |
+| **AI latency** | Staff wait while notes are read | Seconds per note, mean and slowest | As above |
+| **One laptop, no server** | The department runs Tessera on a staff computer | The machine is recorded in every results file: system, processor, cores, solver threads, versions | The Provenance table of `reports/evaluation-results.md` |
+| **AI reliability** | The provider can be down or answer badly | Failed calls counted; without the AI, rules are added by hand and solving is unchanged | `docs/failure-matrix.md` (F2, F3); `failed_calls` in the AI results |
+
+Every number is reported with its conditions: the commit, the machine, the seeds and the time limit.
+
 ## Run it
 
 ```bash

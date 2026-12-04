@@ -202,6 +202,7 @@ def main(argv=None) -> int:
     import hashlib
     report = {"commit": commit(), "machine": machine(), "cases_file": a.cases.name,
               "parser_sha256": hashlib.sha256((HERE / "simple_parser.py").read_bytes()).hexdigest()[:16],
+              "machine": machine(),
               "command": "python eval/agent_eval.py " +
               " ".join(argv if argv is not None else sys.argv[1:]),
               "simple_parser": {"totals": totals(parser), "cases": parser}}
