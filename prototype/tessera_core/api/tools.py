@@ -889,7 +889,9 @@ def diff(a: dict, b: dict) -> list[dict]:
             continue
         add(f"{cid} sections", len(x["sections"]), len(y["sections"]))
         for k in sorted((set(x) | set(y)) - {"sections", "components"}):
-            add(f"{cid} {k}", x.get(k), y.get(k))
+            # a field that is missing and the same field empty ([] / {}) mean the same: not a change to show
+            add(f"{cid} {k}", x.get(k) if x.get(k) not in ([], {}) else None,
+                y.get(k) if y.get(k) not in ([], {}) else None)
         px = {p.get("name") or p["kind"]: p for p in x.get("components", [])}
         py = {p.get("name") or p["kind"]: p for p in y.get("components", [])}
         for n in sorted(set(px) | set(py)):

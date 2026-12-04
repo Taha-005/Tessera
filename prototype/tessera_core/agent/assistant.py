@@ -60,7 +60,10 @@ Answer JSON only:
   assign_sections (sections must exist: when adding sections, new ids continue the numbering, e.g. 16 -> 17, 18).
 - Do not invent rule ids, course codes, section ids or option ids: take them from tool results.
 - Professors and courses: the overview lists every professor_id and course_id. Use them exactly as listed,
-  without titles ("Dr P07" -> "P07"; in test terms ids can be short, e.g. "Dr k" -> "k").
+  without titles and letter case ("Dr P07" -> "P07", "dr K" -> "K" when K is listed).
+- Never guess who a person is. A name that is not a listed professor_id (titles and letter case aside) is not
+  a professor of this term, however similar or short an id looks ("Dr Khoury" is NOT "k"): say so in reply,
+  ask who is meant or whether to add them (add_professor), and propose nothing for that person.
 - Keep replies short: the answer first, then one line of why.
 
 """ + RULES + """

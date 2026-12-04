@@ -347,3 +347,18 @@ def test_the_assistant_knows_which_actions_are_buttons():
 def test_documents_propose_what_fits_instead_of_asking_what_to_focus_on():
     from agent.assistant import SYSTEM
     assert "Do not ask\n  what to focus on" in SYSTEM
+
+
+def test_the_assistant_is_told_never_to_guess_who_a_person_is():
+    """Seen in a real run once names were no longer checked: 'Dr Khoury' was mapped to the professor 'k'."""
+    from agent.assistant import SYSTEM
+    assert "Never guess who a person is" in SYSTEM and '"Dr Khoury" is NOT "k"' in SYSTEM
+
+
+def test_an_empty_field_where_none_was_is_not_shown_as_a_change(tmp_path):
+    """Seen in a real run: setting one course's pool listed 'pool — → []' for every other course."""
+    s = Script({"reply": "", "propose": [{"tool": "edit_course", "args": {"course_id": "EECE 380", "changes": {"pool": ["k"]}},
+                                          "summary": "k can teach 380"}]})
+    c = app(tmp_path, s)
+    diff = last(c.post("/api/assistant/chat", json={"text": "x"}).json())["proposal"]["changes"][0]["diff"]
+    assert [d["what"] for d in diff] == ["EECE 380 pool"]
