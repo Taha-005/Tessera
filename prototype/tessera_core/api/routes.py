@@ -25,7 +25,7 @@ from agent.describe import describe
 from agent.explain import change_options, explain, facts
 from agent.extract import extract
 from agent.llm import LLMError, load_env
-from agent.names import PrivateLLM, Pseudonyms
+from agent.names import Pseudonyms
 from api import models as m
 from api.defaults import applies, summary, targets
 from api.workspace import (
@@ -34,6 +34,7 @@ from api.workspace import (
 )
 from core.registrar import display_names, import_registrar, read_groups
 from core.solve import solve, solve_preferences_first
+from db.llm_log import private_llm  # always behind PrivateLLM, each call recorded (B6)
 
 router = APIRouter(prefix="/api")
 
@@ -45,7 +46,7 @@ def _store(req: Request) -> Store:
 def _llm(req: Request, term: dict):
     """The LLM client, wrapped so professor names are replaced by codes (P01...) in everything sent."""
     try:
-        return PrivateLLM(req.app.state.llm_factory(), Pseudonyms.from_term(term))
+        return private_llm(req.app, Pseudonyms.from_term(term))
     except LLMError as e:
         raise HTTPException(503, f"The language model is not available: {e}. "
                                  "You can still add rules by hand and solve.") from None
@@ -739,7 +740,7 @@ def explain_result(req: Request):
     else:
         llm, llm_error = None, None
         try:
-            llm = PrivateLLM(req.app.state.llm_factory(), Pseudonyms.from_term(term))
+            llm = private_llm(req.app, Pseudonyms.from_term(term))
             groups = explain(res, term, llm, rules)["explanations"]
         except (LLMError, ValueError, KeyError) as e:
             llm_error = str(e)

@@ -119,3 +119,95 @@ One line each: the choice, then why. Newest stage last.
 - First pass: nothing pushed, no PR (the hard rules said not to); both were done later when asked explicitly.
 - Commit author for this branch: "Claude <noreply@anthropic.com>" (local git config only), so no personal address goes into the history.
 - One example name in a docstring (`'Rizzo A.'`, already used in `agent/names.py`) was replaced by an invented one in new code.
+
+## Part D: CI for the prototype (PR 3)
+- CI uses Node 22, not 20: `npm test` runs `.ts` test files directly (Node 22.18+) and Vite 8 needs Node 20.19+ / 22.12+, so Node 20 fails the test step.
+- The Alembic step is a TODO comment on `main` (no `db/` there yet) and switched on in the data-foundation branch.
+- `TESSERA_DB` / `TESSERA_FILES` in CI point outside the checkout, so no `.db` file can appear in the tree.
+- Decision records under `docs/` that name files of the removed `backend/` scaffold are kept as history; the root README says so.
+
+## Data foundation B1: the workspace in the database
+- `workspace.version` counts saves (1 on the first); the old `"version": 1` inside the workspace dict (a format number nobody reads) stays in the stored JSON untouched, and the API's `version` field now carries the entry's save count.
+- The store keeps one in-memory copy of the current term's entry (one process, as the app runs today); a save from another process is still caught by `UPDATE ... WHERE version = read` and refused, and the copy reloads.
+- Stale check: a write is refused (409) only if ANOTHER tab saved after the version it sent. Tabs name themselves with `X-Tessera-Client` (random per page load); saves made outside a request (background card reading) never count. Without this, a page's own background job or its own overlapping saves would give it a 409.
+- A page also sends `X-Workspace-Term`: a write from a page that still shows another term (switched in another window) is refused with 409, never written into the new current term.
+- `/api/db/...` writes are not version-checked by the middleware (they do not edit the workspace); import-file refuses to overwrite an entry without `replace=true` instead.
+- Every workspace save writes one change_log row (`what` = workspace, before/after = versions, `changed` = top-level keys that changed), not the whole entry: an autosave every pause in typing would otherwise copy the entry each time.
+- First start on an empty database: the current term is the term of today's date (Aug-Dec fall, Jan-May spring, Jun-Jul summer), created if missing, so the app opens on something; the picker changes it.
+- The term cannot be switched (or replaced by an import) while a solve or a card reading runs (422): those jobs write into the store they started on.
+- `create_app(workspace_path)` keeps its parameter so callers (tests) need no change, but ignores it: the app never reads or writes workspace.json. `Store` stays in `api/workspace.py` for `tests/test_slots.py`.
+- Every test runs on its own database copy (autouse fixture in `tests/conftest.py`), so no test can touch the real `TESSERA_DB`; all existing API tests now run against the database store unchanged.
+- `TESSERA_MODE` other than `local` / `cloud` stops the app from starting (a typo must not silently mean local).
+- Export-file returns the entry as the app holds it (solver results in full), so a backup restores on any database.
+- The import script creates the term if missing, refuses a term that has an entry unless `--replace`, reads the source with `read_text` only, and matches instructors by the entry's `people` map (last, first) first, then by `match_person`.
+- Frontend: only the boxes that save while typing (notes, card notes, the offering) go through the one-save-in-flight queue with latest-pending-only per box; clicks (Solve, Read notes, imports) run as before, so a 30-300 s solve never holds back typing. They cannot conflict with each other because the backend never counts a tab's own saves.
+- The page takes the version from every successful answer and only moves it forward (an old answer arriving late cannot move it back); it never takes it from a 409 (that would let the next save overwrite the other change).
+- The time-limit picker now sends the current `solve_mode` too: the regenerated types showed it is required, and without it a time-limit change silently reset the solve mode.
+
+## Data foundation B2: rule scope and the required load
+- Scopes are stored as `permanent` / `this_term`; the assistant's older value `term` is accepted on input and stored as `this_term` (API models accept all three so old entries still load).
+- Defaults by origin, then type: department defaults and card fields -> permanent; cohort rules (`origin` plan, types `no_clash_group` / `cohort_overlap`) -> this_term; rules read from notes or answers (`agent`, `answer`, `card_other`) -> this_term; course structure (types `course_days`, `clash_exception`) made by hand -> permanent; everything else (one-off rules by hand, assistant rules, imported take-together groups) -> this_term.
+- Course structure that is not a rule (shared lecture, sections taught together, parts and formats) lives in the offering and is copied by B3 through `course_format`, not by rule scope.
+- A rule gets its scope when the entry is loaded or saved (`db.rules.ensure_scopes`), so every place that creates a rule (Mohamad's routes, cards, assistant, planning) gets one without being changed; an explicit scope is never overwritten.
+- Scope is edited with `PUT /api/db/rules/{id}/scope` (a click on the badge on the Rules tab); it is version-checked like every workspace write.
+- `rank.courses_required` is a whole number 0-20 or empty (CHECK); `GET /api/db/ranks` keeps its list-of-names shape and the numbers are at `GET /api/db/ranks/table`.
+- Units: one course required = one taught meeting in the solver's count. A lecture section the person teaches counts 1 (a shared lecture once, as the solver counts it); a lab COURSE section (e.g. EECE 901L) the person teaches counts 1; a lab, recitation or tutorial PART of a lecture course is TA-run and counts 0, so it is never part of the required number. `db.rules.required_meetings` is that one function.
+- Target order for "full-timers first": the card's own target load (the department's number for that person), else the rank's required load, else last year's load as an estimate (flagged as before). The card's `max_load` is untouched: a cap, never filled from the rank.
+- The person's rank comes from the `person` table (the faculty file wins); for an instructor with no person row, the entry's own faculty list.
+- The rank lookup is cached 5 seconds (the view asks for targets on every answer) and cleared when a rank's number changes; any database error means "no rank numbers", so solving never depends on it.
+- One existing test (`tests/test_assistant.py`) expected the assistant's rule scope `"term"`; B2 renames it, so that one assertion now expects `"this_term"`.
+
+## Data foundation B3: starting a new term from the previous one
+- `start-from` is refused when the term already has a workspace unless `replace=true` (same rule as import-file), and a term cannot start from itself; the source entry is only read.
+- The report lives in the new entry as `start_report` (from term, changed structure, proposed teachers, notes, core-plan check, rules copied / not copied), returned in the workspace response as a new optional field; nothing else in the response changes.
+- `course_format.format` = `{"components": [the parts: kind, name, slot kinds, teacher, groups], "sections": n}`. A course with no record gets one from the source term the first time a term is started from it; `PUT /api/db/course-formats/{code}` makes the current term's course the usual one (or sets a given format).
+- When a record exists, the new term takes its parts from the record; "changed structure" lists a course whose parts or number of sections differ between the source term and the record (the record's parts are used; the section count is left to the planning step, as today).
+- Sections keep their ids; who teaches (instructor, named part teachers) and the can-teach lists are cleared: the proposals decide them.
+- Who can teach = everyone the history tables show lecturing the course (or teaching the lab course) in terms of the last 3 calendar years before the new term, plus the source term's can-teach list; each with its reason, all `pending`. Approving adds the name to the course's can-teach list (and to the professors); rejecting removes it.
+- Card-field rules are not copied as rules: the card's fields are copied with `from` = "notes", and the card's own rule sync makes them `pending` (the existing approve chips on the card re-approve them). Other permanent rules keep their status.
+- Copied: settings, time slots, professors, people and faculty lists, approved column mappings, id counters (rule ids are never reused), defaults already added, cards (notes box, dated history, answers, fields, rank, employment, target load). Not copied: notes, questions, the result and drafts, the assistant chat and log, the conflict-fix history, relaxed preferences.
+- Planning: the term's own department core plan (planning workbook in the database) wins; without one the source term's core plan is copied and the report says so. Projections are only taken from the term's own upload, never copied (last year's numbers would give wrong section counts silently). Other-department demand and "outside" come with the source plan.
+- Seats: the inputs (`seats`, `max_seats`, `e_classrooms`, `take_rate`) are copied; this term's decisions (`plan_override`, `borderline`) are not.
+- Seat edit history: every save compares the seat inputs and overrides of courses that existed before and after the save, and adds one history line per changed value with who (the tab id, or "server"), when, before and after. A whole new offering (an import) is not logged as seat edits. The lines go into the entry's `history`, which the Seats table's "Edits" column already reads.
+- UI: an empty term shows "Start from another term" on the Courses tab (last year's same term preselected); the report (⚑ changed structure, teachers to approve) sits at the top of the Courses tab; the core plan vs catalogue differences sit at the top of the Planning tab.
+
+## Data foundation B4: professor cards
+- `person_id` is set on a card the first time it is saved (and on import / start-from); a card that matched nobody (`null`) is tried again each time the term is loaded, so a person added later by a faculty import is found. The display-name key stays.
+- "Newer than the last faculty import" = the card's value was set at or after the person's latest create/update in `change_log` (faculty import or edit), at second precision ("at or after", because both can land in the same second); a card value's time is when a save first saw it, else the latest dated note in its history.
+- The faculty file wins while a choice is open: the card shows the faculty value, and the card's newer value waits in `faculty_check` with both dates. An older card value is replaced without a flag; every replacement writes a change_log row (`what` = card).
+- Keeping the card's value updates the person (rank must be a known rank, else 422 and nothing changes); keeping the faculty value only closes the flag. The choice and the person update are saved in ONE transaction with the workspace (`DbStore.save(during=...)`), with who (tab) and when on the card (`faculty_decisions`) and in change_log.
+- Stale fields: `resolve_stale` (api/cards.py) also appends `{field, decision: keep|remove, who, at}` to the card's `stale_decisions` (3 added lines in Mohamad's file).
+
+## Data foundation B5: solve results saved as drafts
+- Every solved result that reaches the workspace (`result`, the assistant's `draft_result`, `compare.a`, `compare.b`) is saved as a Tessera draft `schedule_version` when the entry is saved, in the same transaction; the entry stores `{"$version": id}` in that place and the loader puts the full result back, so every API answer keeps its fields and shape.
+- The whole solver answer is kept in a new nullable column `schedule_version.result` (migration 0012, a plain ADD COLUMN so the approval triggers are not rebuilt); the rows, inputs, seed, time limit and checker are saved as stage 8 already did.
+- A result is recognised by a hash of its JSON: the same answer moved from one place to another (Use A, Use the assistant's draft) or saved again points to the same version; no duplicates.
+- Only solved results with a timetable are saved; a failed solve (no solution, invalid input) stays in the entry as it is. A result the offering can no longer turn into rows is kept in the entry too (savepoint), rather than failing the save.
+- Pruning: after a new automatic draft, only the newest 10 automatic drafts of the term are kept. Never deleted: approved versions, department versions, drafts a person saved by hand (Save version / export without a matching draft), and any draft the entry points to. Each deletion is logged (stage 8 `delete_draft`).
+- A pointer to a version that is gone or belongs to another term reads as "nothing" (null); deleting a draft the workspace still shows is refused (422).
+- `POST /api/db/versions/{id}/use` makes a saved draft (or approved version) of the current term the timetable in use; if it is A or B of the current compare, `compare.used` follows. A version saved without its answer (by hand, department) cannot be used (422).
+- `GET /api/db/terms/{id}/versions` adds `in_use`, `slots` (where the entry points to it) and `has_result` to each row; the old fields are unchanged.
+- Export without a version id reuses the draft already saved for the result on screen; `POST .../versions` (Save version, with a note) still always makes a new version, as before.
+- UI: "Saved drafts" (collapsed) on the Timetable tab: Use, Approve (with a confirm: approval locks it).
+
+## Data foundation B6: the assistant and AI call records
+- The assistant chat and the applied-changes log stay in the term's workspace entry (they are the term's working history, shown in the app); nothing about them moves to tables.
+- Every place the app builds its LLM client (notes reading, card reading, the explanation, column mapping on upload, the assistant through `routes._llm`) now calls one function, `db.llm_log.private_llm(app, names)`: it always returns the client behind `PrivateLLM` and attaches `db.llm_log.recorder(current term)` as `on_call`. That is a one-line change at each of the five sites in Mohamad's files (plus the import).
+- The recorder is attached only when the client takes one (`on_call`, as `OpenRouterLLM` does); a test double without it is still wrapped by `PrivateLLM` and simply not recorded.
+- New table `llm_call_code` (`call_id`, `code`, `person_id`; migration 0013), add-only through triggers like `llm_call`: one row per professor code that appears in the call's masked text, with the person it stood for (found through the term's people map, else the name as written; `null` when no person matches). A code the call did not contain is not listed.
+- The code-to-person mapping is written in the same small transaction as the call's own row, after the call; it is never part of what is sent. The text sent holds only codes (checked by `PrivateLLM`, which refuses to send a leak, and by the test).
+- Each call is recorded in its own transaction (a log, written even when the call fails), not inside the workspace save; no `change_log` row for it, as for `llm_call` itself (stage 9: logs are not logged).
+- The stage 9 line "the app is not wired to the recorder yet" is superseded by this section.
+
+## Data foundation B7: department file times and levels, AI usage from the call records
+- Department files: an hour from 1 to 7 is read as afternoon (+12 h), for the start and the end separately (12:30-1:45 -> 12:30-13:45); 8 to 12 and 13 to 23 are read as they are. The rule assumes no class starts before 8:00, as in every file seen so far.
+- A converted time that still makes no sense (7:30-8:45 -> 19:30-08:45) is reported as a problem and the meeting is kept without a time, as for any bad time; it is never guessed.
+- Every converted time is listed in the preview (and in the save report) under `converted`: sheet, row, the cell as written, the time read, "converted, please check". The app has no screen for the department-file preview yet, so it is in the API answer only.
+- `db.readers.dept_schedule.parse_time` stays strict 24-hour (stage 8 uses it to read the solver's own times); department files go through the new `read_time`.
+- `section.level` (migration 0014) is the Level column as written ("Sophomore", "First", ...), not mapped to a code; `null` when the file has no Level column. It fills `schedule_row.level` of department versions and so the Level column of the export; Tessera versions keep the level the export code works out, as before.
+- `usage`, `llm_log` and `llm_sent` are no longer stored in new entries. An entry stored before keeps those keys exactly as they were stored (the old totals are history), even when it is saved again; the in-memory counters the app still updates are never written.
+- The usage the app shows (`Workspace.usage`, same fields and shape) is computed from `llm_call` for the term: calls and seconds of the calls that answered, tokens and cost of all calls (a failed call costs nothing but may have used tokens), plus an old entry's stored totals. Any database error shows the in-memory counters instead (the view never fails on that line).
+- `llm_log` and `llm_sent` were never part of the API response; their content is in `llm_call` (step, model, seconds, tokens, cost, masked text) from B6 on.
+
+## Finishing Part B (PR 2)
+- CI also runs on pull requests whose base is a `feat/**` branch, so PR 2 (base `feat/database` while PR 1 is open) gets the same `backend` and `frontend` checks; pushes still only run on `main`.

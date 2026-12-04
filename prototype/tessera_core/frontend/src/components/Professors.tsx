@@ -14,7 +14,8 @@ type Fields = {
 type Other = { text: string; rule_id?: string | null; rule_note?: string }
 type Card = { notes: string; status: string; error?: string | null; fields: Fields & { can_teach?: string[] }; from: Record<string, string>
   questions?: string[]; other?: Other[]; read_notes?: string; answers?: { question: string; answer: string; at?: string }[]
-  history?: { text: string; at?: string | null }[]; stale?: string[]; trace?: { text: string; to: string }[]; other_notes?: Other[] }
+  history?: { text: string; at?: string | null }[]; stale?: string[]; trace?: { text: string; to: string }[]; other_notes?: Other[]
+  faculty_check?: Record<string, { card_value: string; faculty_value: string; card_at?: string | null; faculty_at?: string | null }> }
 
 const EMPTY: Card = { notes: '', status: 'idle', fields: {}, from: {} }
 
@@ -28,7 +29,7 @@ export function ProfessorsTab({ ws }: { ws: Workspace }) {
   const all = Object.entries(cards)
   const reading = all.filter(([, c]) => c.status === 'reading').length
   const fresh = all.filter(([, c]) => c.notes?.trim() && c.read_notes !== c.notes && c.status !== 'reading').length
-  const needs = all.filter(([n, c]) => ['needs', 'failed'].includes(c.status) || checks[n]?.length)
+  const needs = all.filter(([n, c]) => ['needs', 'failed'].includes(c.status) || checks[n]?.length || Object.keys(c.faculty_check ?? {}).length)
     .concat(Object.keys(checks).filter((n) => !cards[n]).map((n) => [n, EMPTY] as [string, Card]))
   const unclear = ((ws.paste_report as { unclear?: { text: string; question: string }[] } | null)?.unclear) ?? []
   const ready = all.filter(([n, c]) => c.status === 'done' && !checks[n]?.length && Object.values(c.from).includes('notes'))
@@ -66,6 +67,10 @@ export function ProfessorsTab({ ws }: { ws: Workspace }) {
                   <div key={k} className="text-[#b35c00]">⚠ {k}: not in current notes — keep or remove?{' '}
                     <button className="btn-link" onClick={() => change.mutate(() => api.POST('/api/cards/{name}/stale' as never, { params: { path: { name: n } }, body: { field: k, keep: true } } as never))}>keep</button>{' '}
                     <button className="btn-link text-brand" onClick={() => change.mutate(() => api.POST('/api/cards/{name}/stale' as never, { params: { path: { name: n } }, body: { field: k, keep: false } } as never))}>remove</button></div>))}
+                {Object.entries(c.faculty_check ?? {}).map(([k, f]) => (
+                  <div key={k} className="text-[#b35c00]">⚑ {k}: the faculty list says <b>{f.faculty_value}</b>, the card (newer) says <b>{f.card_value}</b>. Keep{' '}
+                    <button className="btn-link" onClick={() => change.mutate(() => api.POST('/api/db/workspace/cards/{name}/keep', { params: { path: { name: n } }, body: { field: k, keep: 'faculty' } }))}>{f.faculty_value} (faculty list)</button>{' or '}
+                    <button className="btn-link" onClick={() => change.mutate(() => api.POST('/api/db/workspace/cards/{name}/keep', { params: { path: { name: n } }, body: { field: k, keep: 'card' } }))}>{f.card_value} (card; updates the faculty record)</button></div>))}
                 {(c.trace ?? []).filter((t) => t.to === 'not placed').map((t) => <div key={t.text} className="text-brand">⚠ not placed by the reader: “{t.text}” (add it to a field or rule by hand)</div>)}
                 {(checks[n] ?? []).map((x) => <div key={x} className="text-[#b35c00]">⚠ {x}</div>)}
               </div>
@@ -104,7 +109,8 @@ function ProfCard({ ws, name, rank, employment, card }: { ws: Workspace; name: s
   const change = useChange()
   const f = card.fields
   const assistant = useAssistant()
-  const draft = useDraft(card.notes, (n, done) => change.mutate(() => api.PUT('/api/cards/{name}', { params: { path: { name } }, body: { notes: n } }), { onSettled: done }))
+  const autosave = useChange(`card-notes:${name}`)
+  const draft = useDraft(card.notes, (n, done) => autosave.mutate(() => api.PUT('/api/cards/{name}', { params: { path: { name } }, body: { notes: n } }), { onSettled: done }))
   const set = (fields: Fields) => change.mutate(() => api.PUT('/api/cards/{name}', { params: { path: { name } }, body: { fields } }))
   const teaches = ws.courses.filter((c) => c.pool?.includes(name)).map((c) => c.id)
   const setTeach = (list: string[]) => change.mutate(() => api.PUT('/api/cards/{name}', { params: { path: { name } }, body: { can_teach: list } }))
@@ -221,7 +227,7 @@ function ProfCard({ ws, name, rank, employment, card }: { ws: Workspace; name: s
           </Row>
         </div>
       </div>
-      {change.isError && <div className="border-t border-line bg-[#fff4f4] px-3 py-1 text-brand">{change.error.message}</div>}
+      {(change.error ?? autosave.error) && <div className="border-t border-line bg-[#fff4f4] px-3 py-1 text-brand">{(change.error ?? autosave.error)?.message}</div>}
     </div>
   )
 }

@@ -16,6 +16,10 @@ Row kinds, from the course cell:
 
 Bad CRNs (not 5 digits) and non-numeric cells (`x` in credits) are reported, never guessed. Re-reading
 the same document replaces only that document's rows.
+
+Times (data foundation B7): files written on a 12-hour clock are read too. An hour 1-7 is afternoon
+(1:00-2:15 -> 13:00-14:15; 12:30-1:45 -> 12:30-13:45); every converted time is listed in the preview under
+`converted`, "converted, please check". The Level column is kept as written in `section.level`.
 """
 
 from __future__ import annotations
@@ -104,6 +108,24 @@ def parse_time(cell: str) -> tuple[str, str]:
     return start, end
 
 
+AFTERNOON = range(1, 8)   # a 12-hour file's 1:00 to 7:59 are afternoon hours (no class starts before 8:00)
+
+
+def read_time(cell: str) -> tuple[str, str, bool]:
+    """A department file's time cell -> (start, end, converted). 24-hour times as they are; an hour 1-7 is a
+    12-hour afternoon hour (+12). Then the same checks as `parse_time`."""
+    m = TIME.match(cell.strip())
+    if not m:
+        raise Refused(f"time {cell!r} is not like 8:00-8:50")
+    h1, h2 = int(m.group(1)), int(m.group(3))
+    converted = h1 in AFTERNOON or h2 in AFTERNOON
+    if not converted:
+        return (*parse_time(cell), False)
+    h1, h2 = h1 + 12 * (h1 in AFTERNOON), h2 + 12 * (h2 in AFTERNOON)
+    start, end = parse_time(f"{h1}:{m.group(2) or '00'}-{h2}:{m.group(4) or '00'}")
+    return start, end, True
+
+
 def split_room(cell: str) -> tuple[str | None, str | None]:
     """'RGB 301' -> ('RGB', '301'); one word -> (None, word)."""
     t = cell.strip()
@@ -125,6 +147,7 @@ def parse(data: bytes) -> dict:
     sections: list[dict] = []
     problems: list[dict] = []
     notes: list[str] = []
+    converted: list[dict] = []
     read_sheets = []
     for sheet, rows in sheets.items():
         found = find_header(rows, HEADERS, REQUIRED)
@@ -134,17 +157,18 @@ def parse(data: bytes) -> dict:
         _days_column(rows, hi, cols)
         read_sheets.append({"sheet": sheet, "header_row": hi + 1,
                             "columns": {k: (text(rows[hi][j]) or "(no header)") for k, j in cols.items()}})
-        _read_sheet(sheet, rows[hi + 1:], hi + 2, cols, sections, problems, notes)
+        _read_sheet(sheet, rows[hi + 1:], hi + 2, cols, sections, problems, notes, converted)
     if not read_sheets:
         raise Refused("no sheet has the CRN, Course # and Time columns")
     if len(sheets) > len(read_sheets):
         notes.append("sheets without a schedule header were skipped: "
                      + ", ".join(n for n in sheets if n not in {r['sheet'] for r in read_sheets}))
-    return {"read_from": read_sheets, "sections": sections, "problems": problems, "notes": notes}
+    return {"read_from": read_sheets, "sections": sections, "problems": problems, "notes": notes,
+            "converted": converted}
 
 
 def _read_sheet(sheet: str, rows: list[tuple], first_row: int, cols: dict, sections: list[dict],
-                problems: list[dict], notes: list[str]) -> None:
+                problems: list[dict], notes: list[str], converted: list[dict]) -> None:
     by_crn = {s["crn"]: s for s in sections}
     by_key = {(s["course"], s["number"]): s for s in sections}
     last: dict | None = None  # the section the rows below belong to
@@ -168,7 +192,10 @@ def _read_sheet(sheet: str, rows: list[tuple], first_row: int, cols: dict, secti
         meeting = {"row": n, "days": None, "start": None, "end": None, "building": None, "room": None}
         try:
             if cell(r, "time"):
-                meeting["start"], meeting["end"] = parse_time(cell(r, "time"))
+                meeting["start"], meeting["end"], conv = read_time(cell(r, "time"))
+                if conv:
+                    converted.append({**where, "time": cell(r, "time"), "read_as": f"{meeting['start']}-{meeting['end']}",
+                                      "note": "converted, please check"})
                 if not cell(r, "days"):
                     raise Refused("a time with no days")
                 meeting["days"] = history.norm_days(cell(r, "days"))
@@ -236,6 +263,7 @@ def _read_sheet(sheet: str, rows: list[tuple], first_row: int, cols: dict, secti
                 nums[key] = None
         sec = {"row": n, "crn": crn, "course": what["course"], "also": what["also"], "note": what["note"],
                "title": cell(r, "title") or None, "number": number, "major": cell(r, "major") or None,
+               "level": cell(r, "level") or None,
                "restriction": cell(r, "restriction") or None, "kind": kind, **nums,
                "meetings": [{**meeting, "kind": kind}], "teachers": teachers}
         sections.append(sec)
@@ -279,7 +307,9 @@ def preview(s: Session, doc: Document, data: bytes) -> dict:
             "meetings": sum(len(x["meetings"]) for x in p["sections"]),
             "teaching": sum(len(x["teachers"]) for x in p["sections"]), "new_courses": p["new_courses"],
             "cross_lists": [list(c) for c in p["cross_lists"]], "problems": p["problems"], "notes": p["notes"],
-            "rows": [{"crn": x["crn"], "course": x["course"], "section": x["number"], "teachers": x["teachers"],
+            "converted": p["converted"],
+            "rows": [{"crn": x["crn"], "course": x["course"], "section": x["number"], "level": x["level"],
+                      "teachers": x["teachers"],
                       "meetings": [f"{m['kind']} {m['days'] or '-'} {m['start'] or ''}-{m['end'] or ''}".strip()
                                    for m in x["meetings"]]} for x in p["sections"]]}
 
@@ -298,7 +328,7 @@ def save(s: Session, doc: Document, data: bytes) -> dict:
                 ref.ensure_cross_list(s, p["term"], x["course"], a, document_id=doc.id)
         sec = history.add_section(s, p["term"], x["crn"], x["course"], document_id=doc.id, number=x["number"],
                                   min_cap=x["min_cap"], max_cap=x["max_cap"], reserved_for=x["major"],
-                                  restriction=x["restriction"], note=x["note"])
+                                  restriction=x["restriction"], note=x["note"], level=x["level"])
         for m in x["meetings"]:
             history.add_meeting(s, sec, m["kind"], m["days"], m["start"], m["end"], document_id=doc.id,
                                 building=m["building"], room=m["room"])
@@ -309,4 +339,4 @@ def save(s: Session, doc: Document, data: bytes) -> dict:
             "meetings": sum(len(x["meetings"]) for x in p["sections"]),
             "teaching": sum(len(x["teachers"]) for x in p["sections"]), "teaching_linked": linked,
             "courses_created": p["new_courses"], "cross_lists": [list(c) for c in p["cross_lists"]],
-            "problems": p["problems"], "notes": p["notes"]}
+            "problems": p["problems"], "notes": p["notes"], "converted": p["converted"]}

@@ -56,7 +56,7 @@ def test_multi_edit_is_one_proposal_applied_together_and_logged(tmp_path):
     ws = c.post("/api/assistant/apply", json={"message_id": last(ws)["id"], "change_ids": ["c1", "c2"]}).json()
     assert len(next(x for x in ws["courses"] if x["id"] == "EECE 380")["sections"]) == 4
     new = ws["rules"][-1]
-    assert len(ws["rules"]) == n_rules + 1 and new["params"]["instructor_id"] == "Nassar" and new["scope"] == "term"
+    assert len(ws["rules"]) == n_rules + 1 and new["params"]["instructor_id"] == "Nassar" and new["scope"] == "this_term"  # B2: "term" is stored as this_term
     assert [x["change"] for x in ws["assistant"]["log"]] == ["EECE 380: 4 sections", "P01 teaches TR only".replace("P01", "Nassar")]
     assert last(ws)["proposal"]["status"] == "applied"
 

@@ -230,7 +230,7 @@ export function SeatsTable({ ws }: { ws: Workspace }) {
                     onBlur={(e) => e.target.value !== String(over[k] ?? '') && put(i, 'plan_override', k, e.target.value)} /></label>))}</td>
               <td className="px-2 py-1 text-[11px]">{edits.length ? <details><summary className="cursor-pointer">{edits.length} edit{edits.length > 1 ? 's' : ''} · {day(edits[edits.length - 1].at)}</summary>
                 {[...edits].reverse().map((e, j) => <div key={j}><span className="text-muted">{day(e.at)}</span> {e.change}</div>)}</details>
-                : <span className="text-muted">none yet (history comes with the database)</span>}</td>
+                : <span className="text-muted">none yet</span>}</td>
               <td className="px-2 py-1 whitespace-nowrap">
                 <button className="btn mr-1" aria-expanded={showOver} onClick={() => setOverOpen((s) => { const n = new Set(s); if (n.has(c.id)) n.delete(c.id); else n.add(c.id); return n })}>Override</button>
                 <button className="btn mr-1" onClick={() => setSummary(c.id)}>Summary</button>
@@ -292,7 +292,7 @@ function CourseSummary({ ws, cid, r, close }: { ws: Workspace; cid: string; r: P
           {rows.length ? <table><tbody>{rows.map((t) => <tr key={t.section}><td className="pr-3 font-semibold">{t.section}</td><td className="pr-3">{t.part ?? t.component}{t.e_classroom ? ' (e-classroom)' : ''}</td>
             <td className="pr-3">{t.instructor ?? (t.no_teacher ? 'no teacher' : 'TA')}</td><td>{t.time}</td></tr>)}</tbody></table> : <div className="text-muted">not in the current timetable</div>}
           <H>Edits</H>
-          {edits.length ? [...edits].reverse().map((e, j) => <div key={j}><span className="text-muted">{day(e.at)}</span> {e.change}</div>) : <div className="text-muted">none yet (history comes with the database)</div>}
+          {edits.length ? [...edits].reverse().map((e, j) => <div key={j}><span className="text-muted">{day(e.at)}</span> {e.change}</div>) : <div className="text-muted">none yet</div>}
         </div>
       </div>
     </div>

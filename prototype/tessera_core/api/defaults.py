@@ -70,8 +70,11 @@ def last_load(ws: dict, name: str) -> int:
 
 
 def targets(ws: dict) -> tuple[dict[str, int], list[str]]:
-    """Full-timer -> target load, and the names whose target is only an estimate (last year's load)."""
+    """Full-timer -> target load, and the names whose target is only an estimate (last year's load).
+    Order: the card's target, else the rank's required load (db/rules.py), else last year's load (estimate)."""
+    from db.rules import targets_from_ranks
     cards = ws.get("cards") or {}
+    by_rank = targets_from_ranks(ws)
     out, estimated = {}, []
     for name, kind in employment_map(ws).items():
         if kind != "Full-time":
@@ -79,6 +82,8 @@ def targets(ws: dict) -> tuple[dict[str, int], list[str]]:
         given = (cards.get(name) or {}).get("target_load")
         if given is not None:
             out[name] = int(given)
+        elif name in by_rank:
+            out[name] = by_rank[name]
         else:
             out[name] = last_load(ws, name)
             estimated.append(name)
