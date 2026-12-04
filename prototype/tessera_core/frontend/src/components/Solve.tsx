@@ -215,14 +215,15 @@ function ShowSwitch({ ws }: { ws: Workspace }) {
 function line(cmp: Compare) {
   const { a, b } = cmp.summary
   const pct = (x: Summary) => (x.preferences_met_pct == null ? 'no professor preferences' : `${x.preferences_met_pct}% preferences`)
+  const pa = 'preferences not used'
   const oa = total(a.overlaps)
   const bb = (cmp as unknown as { b?: { status?: string; clashes?: unknown[] } }).b
   if (bb?.status === 'PREFERENCES_CLASH') {
     const n = bb.clashes?.length ?? 0
-    return `A: ${oa} overlaps, ${pct(a)} · B: the professor preferences cannot all hold (${n} ${n === 1 ? 'clash' : 'clashes'}): switch to B to see which`
+    return `A: ${oa} overlaps, ${pa} · B: the professor preferences cannot all hold (${n} ${n === 1 ? 'clash' : 'clashes'}): switch to B to see which`
   }
   const ob = total(b.overlaps)
-  const head = `A: ${oa} overlaps, ${pct(a)} · B: ${ob} overlaps, ${pct(b)}`
+  const head = `A: ${oa} overlaps, ${pa} · B: ${ob} overlaps, ${pct(b)}`
   // A cost only exists when B holds a professor preference that A broke; otherwise B is A's problem again.
   if (!b.preferences || !(a.preferences_unmet ?? []).length) return `${head} — same problem as A: no extra professor preferences approved`
   const cost = ob - oa
