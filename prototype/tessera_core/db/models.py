@@ -59,11 +59,15 @@ class Term(Base):
 
 
 class Rank(Base):
-    """Academic ranks (editable list; a 'courses required per term' column can be added later)."""
+    """Academic ranks (editable list). courses_required = the REQUIRED teaching load per term (courses), the
+    default target of "full-timers first"; empty = not given (the solver's estimate is used)."""
 
     __tablename__ = "rank"
     name: Mapped[str] = mapped_column(Text, primary_key=True)
-    __table_args__ = (CheckConstraint("trim(name) <> ''", name="name"),)
+    courses_required: Mapped[int | None] = mapped_column(Integer)
+    __table_args__ = (CheckConstraint("trim(name) <> ''", name="name"),
+                      CheckConstraint("courses_required IS NULL OR (courses_required >= 0 AND courses_required <= 20)",
+                                      name="courses_required"))
 
 
 class Person(Base):

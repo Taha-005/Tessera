@@ -16,8 +16,10 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from sqlalchemy.exc import IntegrityError
 
+from api import models as m
 from db import documents as docs
 from db import catalogue, changes, history, imports, llm_log, planning, schedules
+from db import rules as dbrules
 from db import workspace as dbw
 from db import reference as ref
 from db.engine import ensure_ready, transaction
@@ -128,6 +130,34 @@ def list_ranks():
 def add_rank(body: dict):
     with tx() as s:
         return {"name": ref.add_rank(s, str(body.get("name", ""))).name}
+
+
+@router.get("/ranks/table")
+def rank_table():
+    """Every rank with its required teaching load per term (courses; empty = not given)."""
+    with tx() as s:
+        return dbrules.rank_table(s)
+
+
+@router.put("/ranks/{name}")
+def set_rank_required(name: str, body: dict):
+    """Set (or clear with null) a rank's required load: the default target of "full-timers first"."""
+    with tx() as s:
+        r = dbrules.set_courses_required(s, name, body.get("courses_required"))
+        out = {"name": r.name, "courses_required": r.courses_required}
+    dbrules.forget_targets()
+    return out
+
+
+@router.put("/rules/{rule_id}/scope", response_model=m.Workspace)
+def set_rule_scope(rule_id: str, body: dict, req: Request):
+    """A rule's scope: `permanent` (copied to the next term) or `this_term`. Answers the workspace."""
+    from api.routes import _out
+    store = req.app.state.store
+    with errors(), store.lock:
+        dbrules.set_scope(store.ws, rule_id, str(body.get("scope", "")))
+        store.save()
+        return _out(store)
 
 
 @router.get("/people")
@@ -335,6 +365,7 @@ def llm_metrics(term_id: str | None = None):
 
 
 WRITES = ("POST", "PUT", "PATCH", "DELETE")
+WORKSPACE_DB_PATHS = ("/api/db/rules/", "/api/db/workspace/")  # /api/db writes that edit the workspace
 
 
 async def workspace_headers(request: Request, call_next):
@@ -348,7 +379,7 @@ async def workspace_headers(request: Request, call_next):
     store = request.app.state.store
     h = request.headers
     seen = h.get("x-workspace-version")
-    check = request.method in WRITES and not path.startswith("/api/db/")
+    check = request.method in WRITES and (not path.startswith("/api/db/") or path.startswith(WORKSPACE_DB_PATHS))
     info = RequestInfo(client=h.get("x-tessera-client") or f"anon-{uuid.uuid4().hex[:8]}",
                        seen=int(seen) if check and seen and seen.isdigit() else None,
                        term=(h.get("x-workspace-term") or None) if check else None)

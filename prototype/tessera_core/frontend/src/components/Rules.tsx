@@ -167,12 +167,28 @@ function RuleRow({ r, faded, children }: { r: Rule; faded?: boolean; children: R
           {!r.hard && <span className="ml-1 rounded-[2px] bg-[#e8f2fb] px-1 text-[10px] text-link">preference</span>}
           {r.origin === 'import' && <span className="ml-1 rounded-[2px] bg-[#e6f4ea] px-1 text-[10px] text-[#1d6b2f]">student groups</span>}
           {r.origin === 'form' && <span className="ml-1 rounded-[2px] bg-strip px-1 text-[10px] text-muted">by hand</span>}
+          <ScopeToggle r={r} />
         </div>
         <Source text={r.source} />
         {r.problems.map((p) => <div key={p} className="text-[11px] text-brand">⚠ no longer fits the offering: {p}</div>)}
       </div>
       <div className="flex shrink-0 items-center gap-2">{children}</div>
     </div>
+  )
+}
+
+/** "permanent" (copied to the next term) or "this term" (not copied); click to change. */
+function ScopeToggle({ r }: { r: Rule }) {
+  const change = useChange()
+  const permanent = r.scope === 'permanent'
+  const next = permanent ? 'this_term' : 'permanent'
+  return (
+    <button className={`ml-1 rounded-[2px] px-1 text-[10px] ${permanent ? 'bg-[#efe8fb] text-[#5b3c96]' : 'bg-strip text-muted'}`}
+      title={permanent ? 'Copied to the next term. Click: this term only' : 'This term only. Click: copy to the next term too'}
+      disabled={change.isPending}
+      onClick={() => change.mutate(() => api.PUT('/api/db/rules/{rule_id}/scope', { params: { path: { rule_id: r.id } }, body: { scope: next } }))}>
+      {permanent ? 'permanent' : 'this term'}
+    </button>
   )
 }
 

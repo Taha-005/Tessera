@@ -81,7 +81,7 @@ class Rule(BaseModel):
     origin: Literal["agent", "form", "answer", "import", "card", "plan", "defaults", "card_other"]
     card: str | None = None        # professor card this rule comes from
     card_field: str | None = None
-    scope: Literal["term", "permanent"] | None = None  # this semester only, or every term (default: term)
+    scope: Literal["this_term", "permanent", "term"] | None = None  # this term only, or copied to the next ("term" = old name)
     text: str
     problems: list[str]
 
@@ -267,7 +267,7 @@ class RuleIn(BaseModel):
     weight: int | None = None
     params: dict[str, Any] = Field(default_factory=dict)
     source: str | None = None
-    scope: Literal["term", "permanent"] | None = None
+    scope: Literal["this_term", "permanent", "term"] | None = None
 
 
 class StatusIn(BaseModel):

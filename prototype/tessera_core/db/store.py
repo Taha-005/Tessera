@@ -50,11 +50,13 @@ def loaded(data: dict) -> dict:
     from api.cards import migrate_cards
     from api.defaults import seed_defaults
     from api.workspace import empty
+    from db.rules import ensure_scopes
     base = empty()
     base.update({k: v for k, v in data.items() if k in base})
     migrate_cards(base)
     base["settings"] = {**empty()["settings"], **(base.get("settings") or {})}
     seed_defaults(base)
+    ensure_scopes(base)
     return base
 
 
@@ -129,6 +131,7 @@ class DbStore:
     def save(self) -> None:
         from api.defaults import seed_defaults
         from api.workspace import now
+        from db.rules import ensure_scopes
         info = REQUEST.get()
         with self.lock:
             ws = self.ws
@@ -137,6 +140,7 @@ class DbStore:
                 self.reload()  # drop the refused change
                 raise Stale(why)
             seed_defaults(ws)  # also after a reset or an import, as Store.save does
+            ensure_scopes(ws)
             ws["saved_at"] = now()
             client = info.client if info else SERVER
             try:

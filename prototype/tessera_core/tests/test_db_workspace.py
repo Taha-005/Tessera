@@ -79,6 +79,17 @@ def old_workspace() -> dict:
 
 KEPT = ("notes", "cards", "questions", "rules", "result", "compare", "courses", "instructors", "people",
         "assistant", "history", "term_name")
+# Fields the data foundation ADDS to old entries (nothing else may differ): a rule's scope (B2).
+ADDED = {"rules": ("scope",)}
+
+
+def without_added(key: str, value):
+    drop = ADDED.get(key)
+    if not drop:
+        return value
+    if isinstance(value, list):
+        return [{k: v for k, v in x.items() if k not in drop} for x in value]
+    return {n: {k: v for k, v in x.items() if k not in drop} for n, x in value.items()}
 
 
 # ------------------------------------------------------------------ store basics
@@ -288,7 +299,8 @@ def test_import_script_keeps_everything_and_never_touches_the_source(tmp_path, c
     assert version == 1
     old = old_workspace()
     for k in KEPT:
-        assert exported[k] == old[k], k
+        assert without_added(k, exported[k]) == old[k], k
+    assert {r["id"]: r["scope"] for r in exported["rules"]} == {"H1": "this_term", "N1": "this_term"}
     # importing again without --replace is refused (nothing overwritten)
     assert main(["--term", "202720", str(src)]) == 1
     assert main(["--term", "202720", "--replace", str(src)]) == 0

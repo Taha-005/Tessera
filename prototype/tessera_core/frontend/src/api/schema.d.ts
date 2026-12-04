@@ -1151,6 +1151,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/db/ranks/table": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Rank Table
+         * @description Every rank with its required teaching load per term (courses; empty = not given).
+         */
+        get: operations["rank_table_api_db_ranks_table_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/db/ranks/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Rank Required
+         * @description Set (or clear with null) a rank's required load: the default target of "full-timers first".
+         */
+        put: operations["set_rank_required_api_db_ranks__name__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/db/rules/{rule_id}/scope": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Rule Scope
+         * @description A rule's scope: `permanent` (copied to the next term) or `this_term`. Answers the workspace.
+         */
+        put: operations["set_rule_scope_api_db_rules__rule_id__scope_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/db/people": {
         parameters: {
             query?: never;
@@ -1997,7 +2057,7 @@ export interface components {
             /** Card Field */
             card_field?: string | null;
             /** Scope */
-            scope?: ("term" | "permanent") | null;
+            scope?: ("this_term" | "permanent" | "term") | null;
             /** Text */
             text: string;
             /** Problems */
@@ -2021,7 +2081,7 @@ export interface components {
             /** Source */
             source?: string | null;
             /** Scope */
-            scope?: ("term" | "permanent") | null;
+            scope?: ("this_term" | "permanent" | "term") | null;
         };
         /** RuleRef */
         RuleRef: {
@@ -4169,6 +4229,100 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rank_table_api_db_ranks_table_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    set_rank_required_api_db_ranks__name__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_rule_scope_api_db_rules__rule_id__scope_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rule_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workspace"];
                 };
             };
             /** @description Validation Error */
