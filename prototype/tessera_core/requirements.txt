@@ -8,3 +8,4 @@ pytest==9.2.0
 sqlalchemy==2.0.58
 alembic==1.20.1
 python-multipart==0.0.34
+opentelemetry-api==1.45.0  # 1.46.0 breaks fastapi 0.165 (get_logger TypeError in fastapi/telemetry)
