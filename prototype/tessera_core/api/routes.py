@@ -13,7 +13,6 @@ import csv
 import io
 import json
 import os
-import re
 import time
 
 from typing import Any
@@ -25,7 +24,6 @@ from agent.describe import describe
 from agent.explain import change_options, explain, facts
 from agent.extract import extract
 from agent.llm import LLMError, load_env
-from agent.names import Pseudonyms
 from api import models as m
 from api.defaults import applies, summary, targets
 from api.workspace import (
@@ -34,7 +32,7 @@ from api.workspace import (
 )
 from core.registrar import display_names, import_registrar, read_groups
 from core.solve import solve, solve_preferences_first
-from db.llm_log import private_llm  # always behind PrivateLLM, each call recorded (B6)
+from db.llm_log import app_llm  # each call recorded (B6)
 
 router = APIRouter(prefix="/api")
 
@@ -44,9 +42,9 @@ def _store(req: Request) -> Store:
 
 
 def _llm(req: Request, term: dict):
-    """The LLM client, wrapped so professor names are replaced by codes (P01...) in everything sent."""
+    """The LLM client for this term (each call recorded)."""
     try:
-        return private_llm(req.app, Pseudonyms.from_term(term))
+        return app_llm(req.app)
     except LLMError as e:
         raise HTTPException(503, f"The language model is not available: {e}. "
                                  "You can still add rules by hand and solve.") from None
@@ -366,16 +364,6 @@ def read_notes(req: Request):
         raise HTTPException(400, "Write some notes first.")
     if not term["courses"]:
         raise HTTPException(400, "Add the offering first: the agent only uses courses and professors that exist.")
-    unclear = Pseudonyms.from_term(term).scan(notes)
-    if unclear:  # a name we cannot hide safely is never sent: ask the person first
-        with s.lock:
-            ws = s.ws
-            ws["questions"] = _asked(ws)
-            for u in unclear:
-                ws["questions"].append({"id": _qid(ws), "kind": "name", "note": u["text"],
-                                        "question": u["question"], "answer": None, "status": "open"})
-            s.save()
-            return _out(s)
     llm = _llm(req, term)
     try:
         ex = extract(notes, term, llm)
@@ -406,17 +394,6 @@ def answer_question(qid: str, body: m.AnswerIn, req: Request):
         if not q:
             raise HTTPException(404, f"no question {qid}")
         term = copy.deepcopy(term_raw(s.ws))
-        if q.get("kind") == "name":  # answered by code: put the right professor's name in the notes
-            skip = body.answer.strip().lower() in ("skip", "ignore", "none", "nobody", "unknown")
-            who = "(unknown person)" if skip else Pseudonyms.from_term(term).resolve(body.answer)
-            if not who:
-                raise HTTPException(422, f"Type one professor from the list (e.g. {', '.join(term['instructors'][:3])}), "
-                                         "or 'skip' if this person is not one of ours.")
-            word = re.escape(q["note"])
-            s.ws["notes"] = re.sub(rf"(?<!\w){word}(?!\w)", who, s.ws["notes"])
-            q.update(answer=who, status="answered", at=now())
-            s.save()
-            return _out(s)
     text = (f"{q.get('note') or ''}\n(The department's answer to \"{q['question']}\": {body.answer.strip()})")
     llm = _llm(req, term)
     try:
@@ -781,7 +758,7 @@ def explain_result(req: Request):
     else:
         llm, llm_error = None, None
         try:
-            llm = private_llm(req.app, Pseudonyms.from_term(term))
+            llm = app_llm(req.app)
             groups = explain(res, term, llm, rules)["explanations"]
         except (LLMError, ValueError, KeyError) as e:
             llm_error = str(e)

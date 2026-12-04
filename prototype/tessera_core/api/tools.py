@@ -85,7 +85,7 @@ _TITLE = re.compile(r"^\s*(?:dr|prof|professor|mr|mrs|ms)\.?\s+", re.IGNORECASE)
 
 
 def _prof(ws: dict, name: str) -> str:
-    """The professor as listed. Titles are dropped ("Dr P07", "dr. k") and letter case is ignored, because
+    """The professor as listed. Titles are dropped ("Dr Nassar", "dr. k") and letter case is ignored, because
     documents and the LLM write names that way."""
     if not isinstance(name, str):
         raise ToolError(f"no professor {name!r}")
@@ -140,7 +140,7 @@ def overview(ws: dict) -> dict:
     rules = ws["rules"]
     return {"term": ws["term_name"], "courses": len(ws["courses"]),
             "course_ids": [c["id"] for c in ws["courses"]],
-            "professor_ids": list(ws["instructors"]),  # codes like P07 once names are hidden
+            "professor_ids": list(ws["instructors"]),
             "sections": sum(len(c["sections"]) for c in ws["courses"]), "professors": len(ws["instructors"]),
             "rules": {s: sum(1 for r in rules if r["status"] == s) for s in ("approved", "pending", "rejected", "dropped")},
             "last_solve": {k: res.get(k) for k in ("status", "solved_at", "over_cap", "day_gap", "cohort_overlap",
@@ -177,7 +177,7 @@ def course(ws: dict, course_id: str) -> dict:
 
 
 @tool("read", "One professor: card fields, courses they can teach, their rules, what they teach in the timetable and last year.",
-      name="professor (as written, e.g. P07)")
+      name="professor (as listed, e.g. Nassar)")
 def professor(ws: dict, name: str) -> dict:
     name = _prof(ws, name)
     cd = (ws.get("cards") or {}).get(name) or C.empty_card()

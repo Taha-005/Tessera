@@ -1,29 +1,26 @@
-"""Professor names never reach the LLM: code replaces them with P01, P02... and maps them back.
+"""Which professor a piece of text is about, found by code (no LLM).
 
-Matching (done by code, before any LLM call):
+Professor names are sent to the LLM as written (team decision, 2026-12-04: no more P01... codes). This module
+only matches names, e.g. to split a pasted text by professor (api/cards.split_text).
+
+Matching:
 - a professor is found by last name, full name or the on-screen name ("Rizzo A."), as whole words and
   exactly, ignoring only case, accents, hyphens/spaces ("Abou-Samra" = "Abou Samra") and titles (dr, prof);
   never by similarity: "same" is not "Sami";
 - a first name alone counts only right after a title ("Dr Sami"); as a lone word it is left as it is
   ("Sami" in a sentence may be anything); "Sami Zorbak" and "Zorbak" always count;
-- a name that matches several professors, or a word after a title (dr X) that matches nobody, is NOT
-  sent: it comes back as a question for the person ("Who is 'Rizo'?").
+- a name that matches several professors, or a word after a title (dr X) that matches nobody, is unclear:
+  scan() returns it as a question for the person ("Which professor is 'Haddad'?").
 - names shorter than 3 letters (test ids like "x", "k") are not treated as names.
-
-PrivateLLM wraps any LLM client: it masks every message, refuses to send if a real name is still in
-the text, and unmasks the answer.
 """
 
 from __future__ import annotations
 
-import json
 import re
 import unicodedata
 
-from agent.llm import LLMError, NotJSON
-
 TITLES = {"dr", "doctor", "prof", "professor", "mr", "mrs", "ms", "miss"}
-# Scheduling words that are never taken for an unknown person after a title ("dr (unknown person)").
+# Scheduling words that are never taken for an unknown person after a title.
 COMMON = {"after", "before", "lecture", "lectures", "labs", "lab", "mornings", "morning", "afternoon", "afternoons",
           "prefers", "prefer", "would", "likes", "teach", "teaches", "monday", "tuesday", "wednesday", "thursday",
           "friday", "sections", "section", "comes", "only", "early", "late", "evening", "students", "every",
@@ -37,9 +34,8 @@ COMMON = {"after", "before", "lecture", "lectures", "labs", "lab", "mornings", "
           # spreadsheet headers and memo words seen in department files
           "same", "total", "other", "offered", "major", "minor", "level", "year", "years", "room", "rooms", "title",
           "time", "times", "hours", "credit", "credits", "core", "fall", "spring", "summer", "projection", "note",
-          "notes", "dept", "department", "faculty", "staff", "memo", "minutes", "meeting", "date", "subject"}  # "dr (unknown person)" is what a skipped name becomes
+          "notes", "dept", "department", "faculty", "staff", "memo", "minutes", "meeting", "date", "subject"}
 WORD = re.compile(r"[^\W\d_]+(?:['\-.][^\W\d_]+)*\.?")
-CODE = re.compile(r"\bP\d{2,3}\b")
 
 
 def fold(s: str) -> str:
@@ -47,12 +43,10 @@ def fold(s: str) -> str:
     return "".join(ch for ch in s.lower() if ch.isalnum())
 
 
-class Pseudonyms:
+class NameMatcher:
     def __init__(self, names: list[str], full: dict[str, dict] | None = None):
         """names: on-screen names ("Rizzo A."); full: optional {name: {"last", "first"}} from the import."""
         self.names = [n for n in dict.fromkeys(names) if len(fold(n)) >= 3]
-        self.code = {n: f"P{i:02d}" for i, n in enumerate(self.names, 1)}
-        self.name_of = {c: n for n, c in self.code.items()}
         self.forms: dict[str, set[str]] = {}  # folded form -> names it may mean
         self.first_only: dict[str, set[str]] = {}  # folded first name -> names it is ONLY the first name of
         for n in self.names:
@@ -67,7 +61,7 @@ class Pseudonyms:
                 self.first_only.setdefault(fold(first), set()).add(n)
 
     @classmethod
-    def from_term(cls, term_raw: dict) -> Pseudonyms:
+    def from_term(cls, term_raw: dict) -> NameMatcher:
         return cls(term_raw.get("instructors", []), term_raw.get("people"))
 
     # ---------------------------------------------------------------- matching
@@ -102,7 +96,7 @@ class Pseudonyms:
             i += 1
 
     def scan(self, text: str) -> list[dict]:
-        """Names a person must clarify before the text may go to the LLM."""
+        """Unclear names: one that fits several professors, or a name after a title that fits nobody."""
         out = []
         for s, e, names, how in self._spans(text):
             word = text[s:e]
@@ -118,65 +112,8 @@ class Pseudonyms:
         names = self.forms.get(fold(answer), set())
         return next(iter(names)) if len(names) == 1 else None
 
-    def mask(self, text: str) -> str:
-        out, last = [], 0
-        for s, e, names, _how in self._spans(text):
-            if len(names) == 1:
-                out += [text[last:s], self.code[next(iter(names))]]
-                last = e
-        return "".join(out) + text[last:]
 
-    def leaks(self, text: str) -> list[str]:
-        """Real names still present (exact forms only)."""
-        return sorted({n for _s, _e, names, how in self._spans(text) if how == "exact" for n in names})
-
-    def unmask(self, obj):
-        if isinstance(obj, str):
-            return CODE.sub(lambda m: self.name_of.get(m.group(), m.group()), obj)
-        if isinstance(obj, list):
-            return [self.unmask(x) for x in obj]
-        if isinstance(obj, dict):  # keys too: e.g. caps {"P11": 3}
-            return {self.unmask(k): self.unmask(v) for k, v in obj.items()}
-        return obj
-
-
-class PrivateLLM:
-    """Masks names in every message, refuses to send a leak, unmasks the answer."""
-
-    def __init__(self, inner, names: Pseudonyms):
-        self.inner, self.names = inner, names
-        self.sent: list[str] = []  # what actually went out (for tests and audits)
-
-    @property
-    def usage(self):
-        return getattr(self.inner, "usage", None)
-
-    @property
-    def model(self):
-        return getattr(self.inner, "model", None)
-
-    def chat_json(self, messages: list[dict], step: str = "") -> dict:
-        # "trusted" = text written by our code with no names in it (e.g. a system prompt): not masked,
-        # but still checked for leaks below.
-        masked = [{"role": m["role"], "content": m["content"] if m.get("trusted") else self.names.mask(m["content"])}
-                  for m in messages]
-        for m in masked:
-            leak = self.names.leaks(m["content"])
-            if leak:
-                raise LLMError(f"not sent: {len(leak)} professor name(s) could not be hidden")
-        self.sent += [m["content"] for m in masked]
-        try:
-            out = self.inner.chat_json(masked, step=step)
-        except NotJSON as e:  # a plain-text answer still holds codes: give the caller real names
-            raise NotJSON(self.names.unmask(e.text)) from None
-        return self.names.unmask(out)
-
-
-def dumps(obj) -> str:  # small helper for tests
-    return json.dumps(obj, ensure_ascii=False)
-
-
-def mentions(names: Pseudonyms, text: str) -> tuple[set[str], list[dict]]:
+def mentions(names: NameMatcher, text: str) -> tuple[set[str], list[dict]]:
     """Who a piece of text is about: (professors found for sure, unclear names to ask about)."""
     found: set[str] = set()
     for _s, _e, who, _how in names._spans(text):

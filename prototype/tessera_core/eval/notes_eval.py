@@ -1,5 +1,5 @@
 """Eval: department-style notes -> rules, with the REAL LLM (costs a few cents). Invented names and a small
-invented term; names are hidden from the LLM as in the app.
+invented term; names are sent as written, as in the app.
 
   python -m eval.notes_eval            # from prototype/tessera_core; needs the API key in .env
   python eval/notes_eval.py --env <path to .env>   # e.g. from another checkout, to compare versions
@@ -20,7 +20,6 @@ sys.path.insert(0, str(Path.cwd()))
 
 from agent.extract import extract  # noqa: E402
 from agent.llm import OpenRouterLLM, load_env  # noqa: E402
-from agent.names import PrivateLLM, Pseudonyms  # noqa: E402
 
 PEOPLE = {"Testperson": {"last": "Testperson", "first": "Alice"}, "Sampleton": {"last": "Sampleton", "first": "Carla"},
           "Exampleman": {"last": "Exampleman", "first": "Omar"}}
@@ -96,7 +95,7 @@ def main(argv=None) -> int:
     load_env(a.env) if a.env else load_env()
     right, rows = 0, []
     for note, expected in CASES:
-        llm = PrivateLLM(OpenRouterLLM(), Pseudonyms.from_term(TERM))
+        llm = OpenRouterLLM()
         t0 = time.perf_counter()
         try:
             ex = extract(note, json.loads(json.dumps(TERM)), llm)

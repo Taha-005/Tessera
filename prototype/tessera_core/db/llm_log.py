@@ -3,15 +3,13 @@
 `agent/llm.py` `OpenRouterLLM(on_call=...)` calls a function once per call, failures included. Point it at
 `recorder(term_id)` to keep every call here:
 
-    llm = PrivateLLM(OpenRouterLLM(on_call=db.llm_log.recorder("202710")), names)
+    llm = OpenRouterLLM(on_call=db.llm_log.recorder("202710"))
 
-`sent_text` is what the client was given to send: behind PrivateLLM that is the masked text (P01... instead
-of professor names).
+`sent_text` is exactly what was sent, professor names included.
 
-Data foundation B6: the app builds every client through `private_llm(app, names)` (always behind PrivateLLM,
-recorder attached for the current term). With `names`, each call also gets one `llm_call_code` row per code
-its text held (P01 -> the person it stood for). That mapping stays in the database: the provider only ever
-receives the masked text.
+The app builds every client through `app_llm(app)` (recorder attached for the current term). `llm_call_code`
+(which P01... code a call held and the person it stood for) is kept for calls made before 2026-12-04, when
+names were still replaced by codes; new calls add no rows to it.
 """
 
 from __future__ import annotations
@@ -52,33 +50,24 @@ def add_codes(s: Session, call: LlmCall, codes: dict[str, int | None]) -> list[L
     return rows
 
 
-def recorder(term_id: str | None = None, engine=None, names=None, people: dict | None = None) -> Callable[[dict], None]:
-    """A callback for OpenRouterLLM(on_call=...): each call is saved in its own small transaction.
-    `names` (agent.names.Pseudonyms, optional): also keep which person each code in the text stood for;
-    `people` = the term's {name: {"last", "first"}} map, to find the person (else the name as written)."""
+def recorder(term_id: str | None = None, engine=None) -> Callable[[dict], None]:
+    """A callback for OpenRouterLLM(on_call=...): each call is saved in its own small transaction."""
     def record(info: dict) -> None:
         with transaction(engine) as s:
-            c = add_call(s, info, term_id)
-            if names is not None and getattr(names, "name_of", None):
-                from db.workspace import match_instructors
-                shown = list(names.name_of.values())
-                pid = match_instructors(s, {"instructors": shown, "people": people or {}, "cards": {}})
-                add_codes(s, c, {code: pid.get(n) for code, n in names.name_of.items()})
+            add_call(s, info, term_id)
     return record
 
 
-def private_llm(app, names):
-    """The app's LLM client: `app.state.llm_factory()`, always behind PrivateLLM (names -> codes), with the
-    recorder attached for the current term when the client takes one (`on_call`, as OpenRouterLLM does)."""
-    from agent.names import PrivateLLM
-    inner = app.state.llm_factory()
-    if hasattr(inner, "on_call"):
+def app_llm(app):
+    """The app's LLM client: `app.state.llm_factory()`, with the recorder attached for the current term when
+    the client takes one (`on_call`, as OpenRouterLLM does)."""
+    llm = app.state.llm_factory()
+    if hasattr(llm, "on_call"):
         store = app.state.store
         with store.lock:
             term_id = store.current()[0]
-            people = dict(store.ws.get("people") or {})
-        inner.on_call = recorder(term_id, names=names, people=people)
-    return PrivateLLM(inner, names)
+        llm.on_call = recorder(term_id)
+    return llm
 
 
 def codes(s: Session, call_id: int) -> list[dict]:

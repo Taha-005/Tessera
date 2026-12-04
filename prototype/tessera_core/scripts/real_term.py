@@ -10,7 +10,7 @@ all times, solve, and report status, time, model size and checker result.
 Rules for the file: only rows of this term's season; course sets repeated across catalogue years are
 one group; courses not offered this term are dropped from the group and listed; groups left with fewer
 than 2 EECE courses are skipped (external_fixed / open_slots are out of scope).
---explain shows a failure the way the UI would (needs the LLM; names are hidden as P01...).
+--explain shows a failure the way the UI would (needs the LLM).
 """
 
 from __future__ import annotations
@@ -103,8 +103,7 @@ def explain_like_ui(res, raw, cons):
     """What the conflict panel would show: rules with their source, facts, proven options, LLM text."""
     from agent.explain import explain
     from agent.llm import OpenRouterLLM
-    from agent.names import PrivateLLM, Pseudonyms
-    out = explain(res, raw, PrivateLLM(OpenRouterLLM(), Pseudonyms.from_term(raw)), cons)
+    out = explain(res, raw, OpenRouterLLM(), cons)
     print(json.dumps(out, indent=1)[:4000])
 
 

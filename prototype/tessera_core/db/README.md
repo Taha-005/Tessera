@@ -71,7 +71,7 @@ and `alembic -c db/alembic.ini check` must say "No new upgrade operations detect
 | `schedule_row` | one meeting of a saved version in the department's Excel layout |
 | `change_log` | every change with before/after, written in the same transaction; add-only |
 | `llm_call` | every LLM call: step, model, time, tokens, cost, ok/error, retries, masked text sent; add-only |
-| `llm_call_code` | which professor code (P01...) a call's text held and the person it stood for; add-only, never sent |
+| `llm_call_code` | for calls before 2026-12-04 (names were sent as P01... codes then): which code a call held and the person it stood for; add-only, no new rows |
 
 Approved schedule versions and their rows, `change_log`, `llm_call` and `llm_call_code` are protected by SQLite triggers.
 
@@ -133,8 +133,9 @@ saved schedules (`POST /terms/{term}/versions` saves the workspace's last result
 first)), course formats (`GET /course-formats`, `PUT /course-formats/{code}`), and logs (`GET /log`,
 `/llm/calls`, `/llm/metrics`).
 
-The app builds every LLM client with `db.llm_log.private_llm(app, names)`: always behind `PrivateLLM`, each
-call recorded in `llm_call` (with its codes in `llm_call_code`) for the current term.
+The app builds every LLM client with `db.llm_log.app_llm(app)`: each call recorded in `llm_call` for the current
+term, with exactly the text sent (professor names included since 2026-12-04; `llm_call_code` holds the codes of
+earlier calls only).
 
 Department schedule files may use a 12-hour clock: hours 1-7 are read as afternoon and listed in the
 preview under `converted` ("converted, please check").

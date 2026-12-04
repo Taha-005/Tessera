@@ -16,10 +16,12 @@ def logged(what: str) -> list[ChangeLog]:
 
 
 def test_a_notes_question_can_be_dismissed_hidden_and_stays_in_the_history(tmp_path):
-    c = make(tmp_path, Fake([]))
+    ask = {"constraints": [], "questions": [
+        {"note": "dr Zorrino wants afternoons", "question": "Who is Zorrino? No professor of that name."}]}
+    c = make(tmp_path, Fake([ask, ask]))  # the second reading asks again
     c.put("/api/notes", json={"notes": "dr Zorrino wants afternoons"})
     q = c.post("/api/notes/read").json()["questions"][0]
-    assert q["status"] == "open" and q["kind"] == "name"
+    assert q["status"] == "open" and "Zorrino" in q["question"]
     assert c.post(f"/api/questions/{q['id']}/hide").status_code == 409  # answer or dismiss first
     ws = c.post(f"/api/questions/{q['id']}/dismiss").json()
     d = ws["questions"][0]
@@ -34,8 +36,8 @@ def test_a_notes_question_can_be_dismissed_hidden_and_stays_in_the_history(tmp_p
 
 def test_a_card_question_can_be_dismissed_without_a_reading_and_is_not_asked_again(tmp_path):
     q = "How early is a morning for you?"
-    fake = Fake([{"cards": [{"code": "P01", "fields": {"preference": {"kind": "mornings", "weight": 3}}, "questions": [q]}]},
-                 {"cards": [{"code": "P01", "fields": {"preference": {"kind": "mornings", "weight": 3}}}]}])
+    fake = Fake([{"cards": [{"code": "Nassar", "fields": {"preference": {"kind": "mornings", "weight": 3}}, "questions": [q]}]},
+                 {"cards": [{"code": "Nassar", "fields": {"preference": {"kind": "mornings", "weight": 3}}}]}])
     c = make(tmp_path, fake)
     notes(c, "Nassar", "prefers mornings")
     k = c.post("/api/cards/read-all").json()["cards"]["Nassar"]

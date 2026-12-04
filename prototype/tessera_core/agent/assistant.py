@@ -1,5 +1,5 @@
 """The unified assistant's LLM loop. The LLM only reads (through read tools) and PROPOSES edits; it never
-changes anything itself. Everything it sees goes through PrivateLLM (professor names become P01...).
+changes anything itself. Professor names are sent as written.
 
 One turn:
   1. the LLM gets the tool list, a short overview, the focus (e.g. a professor's card), the last few turns
@@ -29,7 +29,7 @@ RESULT_CHARS = 7000
 
 SYSTEM = """You are the scheduling assistant of a university engineering department (EECE).
 You help with planning (projections, core plan, seats, sections), courses, professors and their cards,
-rules, and the timetable. Professor names appear as codes like P07: use the codes exactly as given.
+rules, and the timetable.
 
 You act ONLY through the tools listed below.
 - read tools run at once and you get their results. Read before you answer: never guess numbers.
@@ -60,7 +60,7 @@ Answer JSON only:
   assign_sections (sections must exist: when adding sections, new ids continue the numbering, e.g. 16 -> 17, 18).
 - Do not invent rule ids, course codes, section ids or option ids: take them from tool results.
 - Professors and courses: the overview lists every professor_id and course_id. Use them exactly as listed,
-  without titles and letter case ("Dr P07" -> "P07", "dr K" -> "K" when K is listed).
+  without titles and letter case ("Dr Nassar" -> "Nassar", "dr K" -> "K" when K is listed).
 - Never guess who a person is. A name that is not a listed professor_id (titles and letter case aside) is not
   a professor of this term, however similar or short an id looks ("Dr Khoury" is NOT "k"): say so in reply,
   ask who is meant or whether to add them (add_professor), and propose nothing for that person.
@@ -87,7 +87,7 @@ Attached documents (e-mails, memos, minutes, PDFs, spreadsheets) come after the 
 - A number written as a sum or a range ("100+20", "40-50"), or whose meaning the document does not state
   (which department, which course, which term), is unclear: do not guess or split it; list it in reply and ask.
 - Start each edit's summary with what it does and end it with where it came from, e.g.
-  "P07 teaches TR only (memo, page 2)".
+  "Nassar teaches TR only (memo, page 2)".
 - Propose the clear parts even if other parts are unclear (this overrides "ask one question"). Do not ask
   what to focus on: propose what fits this term and list in reply what you left out (e.g. other years'
   courses, a section-by-section distribution), so the person can ask for it. In reply, list
@@ -113,7 +113,7 @@ def _clip(obj: Any) -> str:
 
 
 def documents_text(documents: list[dict]) -> str:
-    """The attached documents as one block of untrusted data (names are hidden later by PrivateLLM)."""
+    """The attached documents as one block of untrusted data."""
     parts = []
     for i, d in enumerate(documents, 1):
         about = [d.get("kind") or "document"]

@@ -15,12 +15,11 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from agent.llm import LLMError
-from agent.names import Pseudonyms
 from api import models as m
-from api.workspace import AUB_SLOTS, normalize_offering, term_raw, view
+from api.workspace import AUB_SLOTS, normalize_offering, view
 from core.registrar import display_names, person_key
 from core.table_reader import COURSE_FIELDS, PROF_FIELDS, course_code, guess, person, read_table, shape
-from db.llm_log import private_llm  # always behind PrivateLLM, each call recorded (B6)
+from db.llm_log import app_llm  # each call recorded (B6)
 
 router = APIRouter(prefix="/api/upload")
 
@@ -37,9 +36,6 @@ def _sig(headers: list[str]) -> str:
 
 
 def _ask_llm(req: Request, ws: dict, headers: list[str], shapes: dict[str, str]) -> dict:
-    hide = Pseudonyms.from_term(term_raw(ws))
-    shown = {h: (f"column {i + 1} (header hidden: looks like a person's name)" if hide.scan(h) else h)
-             for i, h in enumerate(headers)}
     msg = [{"role": "system", "content":
             "You map the columns of a university spreadsheet. Decide if it lists COURSES (an offering: course "
             "codes, sections, who teaches) or PROFESSORS (a faculty list). Course fields: "
@@ -49,12 +45,11 @@ def _ask_llm(req: Request, ws: dict, headers: list[str], shapes: dict[str, str])
             "headers and a description of each column's values, never the values. Put any column you are not "
             "sure about in 'unsure'. Return JSON: {\"kind\": \"courses\"|\"professors\", "
             "\"columns\": {\"<header>\": \"<field>\"}, \"unsure\": [\"<header>\"]}"},
-           {"role": "user", "content": str({shown[h]: shapes[h] for h in headers})}]
-    llm = private_llm(req.app, hide)
+           {"role": "user", "content": str({h: shapes[h] for h in headers})}]
+    llm = app_llm(req.app)
     out = llm.chat_json(msg, step="upload_mapping")
-    back = {v: k for k, v in shown.items()}
-    out["columns"] = {back.get(k, k): v for k, v in (out.get("columns") or {}).items()}
-    out["unsure"] = [back.get(k, k) for k in out.get("unsure") or []]
+    out["columns"] = dict(out.get("columns") or {})
+    out["unsure"] = list(out.get("unsure") or [])
     from api.workspace import add_usage
     add_usage(ws, llm)
     return out
