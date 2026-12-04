@@ -30,22 +30,22 @@ def last(ws):
     return ws["assistant"]["messages"][-1]
 
 
-def test_read_answers_without_apply_and_hides_names(tmp_path):
-    s = Script({"reply": "", "read": [{"tool": "professor", "args": {"name": "P01"}}]},
-               {"reply": "P01 can teach EECE 310."})
+def test_read_answers_without_apply(tmp_path):
+    s = Script({"reply": "", "read": [{"tool": "professor", "args": {"name": "Nassar"}}]},
+               {"reply": "Nassar can teach EECE 310."})
     c = app(tmp_path, s)
     ws = c.post("/api/assistant/chat", json={"text": "What can Nassar teach?"}).json()
     msg = last(ws)
     assert msg["text"] == "Nassar can teach EECE 310." and msg["reads"] == ["professor"] and "proposal" not in msg
     sent = " ".join(m["content"] for call in s.seen for m in call)
-    assert "Nassar" not in sent and "P01" in sent  # the name never reached the LLM, the tool result neither
+    assert "What can Nassar teach?" in sent and "P01" not in sent  # names are sent as written
 
 
 def test_multi_edit_is_one_proposal_applied_together_and_logged(tmp_path):
     s = Script({"reply": "I propose two changes.", "propose": [
         {"tool": "set_sections", "args": {"course_id": "EECE 380", "sections": 4}, "summary": "EECE 380: 4 sections"},
-        {"tool": "add_rule", "args": {"type": "instructor_days", "params": {"instructor_id": "P01", "allowed_patterns": ["TR"]}},
-         "summary": "P01 teaches TR only"}]})
+        {"tool": "add_rule", "args": {"type": "instructor_days", "params": {"instructor_id": "Nassar", "allowed_patterns": ["TR"]}},
+         "summary": "Nassar teaches TR only"}]})
     c = app(tmp_path, s)
     ws = c.post("/api/assistant/chat", json={"text": "4 sections of 380, and Nassar TR only"}).json()
     p = last(ws)["proposal"]
@@ -57,14 +57,15 @@ def test_multi_edit_is_one_proposal_applied_together_and_logged(tmp_path):
     assert len(next(x for x in ws["courses"] if x["id"] == "EECE 380")["sections"]) == 4
     new = ws["rules"][-1]
     assert len(ws["rules"]) == n_rules + 1 and new["params"]["instructor_id"] == "Nassar" and new["scope"] == "this_term"  # B2: "term" is stored as this_term
-    assert [x["change"] for x in ws["assistant"]["log"]] == ["EECE 380: 4 sections", "P01 teaches TR only".replace("P01", "Nassar")]
+    assert [x["change"] for x in ws["assistant"]["log"]] == ["EECE 380: 4 sections", "Nassar teaches TR only".replace("Nassar", "Nassar")]
     assert last(ws)["proposal"]["status"] == "applied"
 
 
 def test_all_or_nothing(tmp_path):
-    s = Script({"reply": "", "propose": [
+    answer = {"reply": "", "propose": [
         {"tool": "set_sections", "args": {"course_id": "EECE 380", "sections": 5}, "summary": "380: 5"},
-        {"tool": "delete_rule", "args": {"rule_id": "H99"}, "summary": "delete H99"}]})
+        {"tool": "delete_rule", "args": {"rule_id": "H99"}, "summary": "delete H99"}]}
+    s = Script(answer, answer)  # the repair round can't fix H99 either
     c = app(tmp_path, s)
     ws = c.post("/api/assistant/chat", json={"text": "x"}).json()
     p = last(ws)["proposal"]
@@ -104,9 +105,9 @@ def test_every_tool_is_listed_with_a_kind():
     assert kinds == {"read", "edit", "run"} and len(TOOLS) >= 25
 
 
-def test_codes_in_keys_come_back_as_names_and_our_prompt_is_not_masked(tmp_path):
+def test_names_in_keys_work_and_our_prompt_is_sent_as_written(tmp_path):
     s = Script({"reply": "", "propose": [
-        {"tool": "edit_course", "args": {"course_id": "EECE 310", "changes": {"caps": {"P01": 3}}}, "summary": "cap"}]})
+        {"tool": "edit_course", "args": {"course_id": "EECE 310", "changes": {"caps": {"Nassar": 3}}}, "summary": "cap"}]})
     c = app(tmp_path, s)
     c.put("/api/offering", json={**{k: c.get("/api/workspace").json()[k] for k in ("term_name", "slot_kinds", "instructors")},
                                  "courses": [{**x, "pool": ["Nassar"]} if x["id"] == "EECE 310" else x
@@ -121,8 +122,8 @@ def test_codes_in_keys_come_back_as_names_and_our_prompt_is_not_masked(tmp_path)
 def test_assign_new_sections_needs_them_first(tmp_path):
     s = Script({"reply": "", "propose": [
         {"tool": "set_sections", "args": {"course_id": "EECE 380", "sections": 4}, "summary": "380: 4"},
-        {"tool": "assign_sections", "args": {"course_id": "EECE 380", "sections": ["EECE 380-4"], "teacher": "P01"},
-         "summary": "380-4 to P01"}]})
+        {"tool": "assign_sections", "args": {"course_id": "EECE 380", "sections": ["EECE 380-4"], "teacher": "Nassar"},
+         "summary": "380-4 to Nassar"}]})
     c = app(tmp_path, s)
     ws = c.post("/api/assistant/chat", json={"text": "x"}).json()
     p = last(ws)["proposal"]

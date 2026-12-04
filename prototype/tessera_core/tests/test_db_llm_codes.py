@@ -1,5 +1,6 @@
-"""Data foundation B6: the app's LLM calls are recorded (llm_call) with the professor codes they held
-(llm_call_code); the provider only ever sees the codes. Invented data only."""
+"""Data foundation B6: the app's LLM calls are recorded (llm_call). Since 2026-12-04 professor names are sent
+as written, so new calls add no llm_call_code rows; the table keeps the codes of earlier calls (add-only).
+Invented data only."""
 
 from __future__ import annotations
 
@@ -41,7 +42,7 @@ def offering(c: TestClient) -> None:
         store.save()
 
 
-def test_app_calls_are_recorded_with_their_codes(monkeypatch):
+def test_app_calls_are_recorded_with_real_names(monkeypatch):
     with transaction() as s:
         alice = ref.add_person(s, "Testperson", "Alice", "Professor", "full_time").id
         carla = ref.add_person(s, "Sampleton", "Carla", "Lecturer", "part_time").id
@@ -51,15 +52,13 @@ def test_app_calls_are_recorded_with_their_codes(monkeypatch):
     c.put("/api/notes", json={"notes": "Alice Testperson teaches mornings only. Sampleton is away."})
     r = c.post("/api/notes/read")
     assert r.status_code == 200, r.text
-    assert sent and all("Testperson" not in b and "Alice" not in b and "Sampleton" not in b for b in sent)
+    assert sent and all("Alice Testperson" in b and "Sampleton" in b for b in sent)
     with transaction() as s:
         call = s.scalar(select(LlmCall))
         assert (call.term_id, call.step, call.ok, call.prompt_tokens) == (term, "extract", True, 50)
-        rows = {r.code: r.person_id for r in s.scalars(select(LlmCallCode).where(LlmCallCode.call_id == call.id))}
-        # the prompt lists every professor by code; the visitor matches no person
-        assert rows == {"P01": alice, "P02": carla, "P03": None}
-        assert llm_log.codes(s, call.id)[0] == {"code": "P01", "person_id": alice}
-        assert "P03" in call.sent_text and "Visitor" not in call.sent_text
+        assert "Alice Testperson" in call.sent_text and "Visitor Q." in call.sent_text
+        assert s.scalar(select(LlmCallCode)) is None   # no codes any more
+    # earlier calls' codes stay readable (add_codes is how they were written)
     with transaction() as s:   # a code that is not in the text is not listed
         c2 = llm_log.add_call(s, {"step": "x", "ok": True, "sent_text": "about P02 only"})
         assert [r.code for r in llm_log.add_codes(s, c2, {"P01": alice, "P02": carla})] == ["P02"]
@@ -68,10 +67,10 @@ def test_app_calls_are_recorded_with_their_codes(monkeypatch):
         s.execute(text("DELETE FROM llm_call_code"))
 
 
-def test_a_client_without_on_call_is_still_wrapped(monkeypatch):
+def test_a_client_without_on_call_works_and_records_nothing(monkeypatch):
     class Bare:
         def chat_json(self, messages, step=""):
-            assert all("Testperson" not in m["content"] for m in messages)
+            assert any("Alice Testperson" in m["content"] for m in messages)
             return {"constraints": []}
     c = TestClient(create_app(None, Bare))
     offering(c)

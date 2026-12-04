@@ -69,7 +69,7 @@ def empty() -> dict:
         "paste_report": None,   # last pasted big text: sentences per card, general, unclear names
         "assistant": {"messages": [], "log": []},  # the assistant chat and the log of applied changes
         "draft_result": None,   # a solve the assistant ran (a person decides whether to use it)
-        "llm_sent": [],         # audit: masked text sent to the LLM (last 50 messages)
+        "llm_sent": [],         # old audit key (masked text before 2026-12-04); llm_call holds the text now
         "planning": None,       # projections, core plan, other-department demand (core/planning.py)
         "defaults_seeded": [],  # department defaults already added (api/defaults.py); never re-added
         "compare": None,        # "Compare both": {at, a, b, summary}; either can be opened as the draft
@@ -218,11 +218,8 @@ def approved(ws: dict) -> list[dict]:
 
 
 def add_usage(ws: dict, llm) -> None:
-    # Audit: the exact (already masked) text that went to the LLM. It holds codes (P01...), never names.
-    sent = getattr(llm, "sent", None) or []
-    if sent:
-        ws["llm_sent"] = (ws.get("llm_sent", []) + [{"at": now(), "text": t} for t in sent])[-50:]
-        sent.clear()
+    # The exact text sent is recorded in the database (llm_call.sent_text); ws["llm_sent"] only exists in
+    # entries stored before 2026-12-04 (the masking client kept it).
     u = getattr(llm, "usage", None)
     if not u:
         return
@@ -259,6 +256,9 @@ def view(ws: dict) -> dict:
     """The workspace plus what the UI needs computed (plain-English rules, problems, usage counts)."""
     out = copy.deepcopy(ws)
     out.pop("counters", None)
+    files = (out.get("assistant") or {}).get("attachments")
+    if files:  # documents attached to the chat: the screen needs only their names, not their full text
+        out["assistant"]["attachments"] = {i: {k: v for k, v in a.items() if k != "text"} for i, a in files.items()}
     out["version"] = getattr(ws, "db_version", None)  # the stored entry's version (db/store.py), not the format
     from db.llm_log import entry_usage
     out["usage"] = entry_usage(ws) or out.get("usage")  # B7: from the AI call records (llm_call), same shape

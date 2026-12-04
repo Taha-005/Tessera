@@ -9,7 +9,6 @@ from sqlalchemy import select
 
 from agent.describe import describe
 from agent.extract import VOCAB, extract, note_context
-from agent.names import PrivateLLM, Pseudonyms
 from agent.vocab import DOCS
 from core.checker import check
 from core.input_check import SCHEMAS, check_constraints
@@ -131,16 +130,16 @@ def test_unsupported_only_after_the_rule_types_were_looked_at():
     assert ex["constraints"][0]["type"] == "allowed_starts"
 
 
-def test_tool_calls_are_in_the_ai_call_records_with_names_hidden(db, monkeypatch):
+def test_tool_calls_are_in_the_ai_call_records(db, monkeypatch):
     add_term()
     raw = copy.deepcopy(term(2))
     raw["instructors"] = ["Testperson"]
     raw["courses"][0]["pool"] = ["Testperson"]
-    inner = fake_llm(monkeypatch, [{"tool_calls": [{"name": "get_professor", "args": {"code": "P01"}}]},
-                                   {"constraints": []}], llm_log.recorder("202710"))
-    extract("Testperson: " + NOTE, raw, PrivateLLM(inner, Pseudonyms(["Testperson"])))
+    llm = fake_llm(monkeypatch, [{"tool_calls": [{"name": "get_professor", "args": {"code": "Testperson"}}]},
+                                 {"constraints": []}], llm_log.recorder("202710"))
+    extract("Testperson: " + NOTE, raw, llm)
     with transaction() as s:
         rows = list(s.scalars(select(LlmCall).order_by(LlmCall.id)))
     assert [r.step for r in rows] == ["extract", "extract_tools"]
     assert "get_professor" in rows[1].sent_text and "EECE 321L" in rows[1].sent_text
-    assert "Testperson" not in rows[0].sent_text + rows[1].sent_text
+    assert "Testperson" in rows[0].sent_text and "Testperson" in rows[1].sent_text  # names as written
