@@ -27,7 +27,8 @@ with; one final case, declared before any run on it, is kept for a single run at
      its timetable (agreed by the team on 2026-12-04).
   2. The harness refuses it without `--final`; `--final` needs a committed version, with no uncommitted changes;
      every run's baseline must use only terms earlier than the one scored (for this case: Fall 2024-25, Spring
-     2024-25, Fall 2025-26), and the harness refuses any other.
+     2024-25, Fall 2025-26), and the harness refuses any other. The file with real names must be written outside
+     the repository. `prototype/tessera_core/tests/test_eval_guards.py` checks every one of these refusals in CI.
   3. It is run once, at the end, on the final version. Any fix a person applies is recorded and reported, and the
      result is reported as it comes, accepted or not.
 - **Inputs:** the term's timetable, Spring 2024-25 as last year's term, the department's planning workbook for
