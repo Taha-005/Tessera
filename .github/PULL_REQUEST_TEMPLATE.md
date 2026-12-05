@@ -1,7 +1,3 @@
-## Jira task
-
-TESS-<n>: <link to the Jira task>
-
 ## What this changes
 
 <!-- One or two sentences. -->
@@ -14,7 +10,6 @@ TESS-<n>: <link to the Jira task>
 
 - [ ] Tests added or updated (name the test files)
 - [ ] CI green
-- [ ] The task's "Done when" line is met
 
 ## Safety checks
 

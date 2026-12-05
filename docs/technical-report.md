@@ -227,7 +227,7 @@ The threat model ([`docs/threat-model.md`](threat-model.md)) lists what is prote
 
 The repository separates the three layers (`agent/`, `core/`, `db/`) behind the API, with the screens in `frontend/`. Three tests keep the documentation honest: one fails if a test cited in the evidence documents is renamed or deleted, one fails if the frontend's types drift from the API, and one follows the user's whole route. Decisions such as the database and the linter are recorded in `docs/decisions/`.
 
-The team worked through Jira tasks and GitHub pull requests: 41 merged across the three of us, each passing CI before merging. Claude Code was used as a coding assistant; every change went through the same tests and review. Before every push, staged changes were scanned for real names, course reference numbers and keys, because the repository is public.
+The team worked through GitHub pull requests: 41 merged across the three of us, each passing CI before merging. Claude Code was used as a coding assistant; every change went through the same tests and review. Before every push, staged changes were scanned for real names, course reference numbers and keys, because the repository is public.
 
 ## Limitations and next steps
 

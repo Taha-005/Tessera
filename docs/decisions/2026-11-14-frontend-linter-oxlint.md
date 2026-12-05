@@ -1,6 +1,6 @@
 # Frontend linter: oxlint with TypeScript 7
 
-**Date:** 2026-11-14 · **Decided by:** Taha Fayed · **Task:** TESS-14 (T-008)
+**Date:** 2026-11-14 · **Decided by:** Taha Fayed
 
 ## Question
 
@@ -21,11 +21,11 @@ fast-refresh mistakes. Type errors are caught separately by `tsc` (`npm run type
 | ESLint + typescript-eslint + TypeScript 6.0 | Runner-up. Matches the stack word for word, mature type-aware rules, huge ecosystem. Costs 6 dev dependencies, a ~20-line config, and pinning TypeScript one major version back. |
 | Biome (linter and formatter) | Not now. Works with any TypeScript and adds formatting, but neither the template nor the stack uses it, and no E1 task needs a formatter. |
 | ESLint forced onto TypeScript 7 | Rejected. npm reports the combination as unsupported and "potentially broken". |
-| No linter, typecheck only | Rejected. Fails TESS-14's "lint and typecheck pass" and loses the hooks rules. |
+| No linter, typecheck only | Rejected. Fails the requirement that lint and typecheck pass and loses the hooks rules. |
 
 ## Decision
 
-oxlint with TypeScript 7. `npm run lint` runs oxlint and `npm run typecheck` runs `tsc -b`; TESS-11's `frontend` CI job
+oxlint with TypeScript 7. `npm run lint` runs oxlint and `npm run typecheck` runs `tsc -b`; the `frontend` CI job
 runs both, plus the build.
 
 **Side effect:** the typed-client generator (openapi-typescript) also needs TypeScript's old JavaScript API, so

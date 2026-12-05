@@ -1,5 +1,5 @@
 # CI: runs on every pull request to main or to a feat/* branch (stacked PRs), and every push to main. Needs no secrets.
-# The two job names, `backend` and `frontend`, are the required checks for branch protection (TESS-10):
+# The two job names, `backend` and `frontend`, are the required checks for branch protection:
 # keep them. Both jobs test the prototype in prototype/tessera_core/.
 name: CI
 
