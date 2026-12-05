@@ -1,8 +1,8 @@
 """Eval: department-style notes -> rules, with the REAL LLM (costs a few cents). Invented names and a small
 invented term; names are sent as written, as in the app.
 
-  python -m eval.notes_eval            # from prototype/tessera_core; needs the API key in .env
-  python eval/notes_eval.py --env <path to .env>   # e.g. from another checkout, to compare versions
+  python eval/notes/notes_eval.py      # from the repository root; needs the API key in .env
+  python eval/notes/notes_eval.py --env <path to .env>   # e.g. from another checkout, to compare versions
 
 A note comes out right when the agent proposes exactly the expected rules (type, hard/soft and the listed
 params; other params and the weight are not scored) and asks no question.

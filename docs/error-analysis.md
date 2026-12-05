@@ -53,7 +53,7 @@ Checked on `main` at PR #35 (2026-12-05), full suite 537 passed, 2 skipped. "Not
 
 **Note on E4-E6:** the fixes live in the scripts that build the history baseline, `scripts/history.py` (E6: name
 formats merged) and `scripts/profiles.py` (E4: lab courses only from the department's sheets; E5: EECE 501/502
-left out), in the app folder. The test runs both scripts as the evaluation does, on invented terms and people, and
+left out). The test runs both scripts as the evaluation does, on invented terms and people, and
 was checked to fail when each of the three fixes is undone (2026-12-05).
 
 ## What this changed

@@ -28,7 +28,7 @@ with; one final case, declared before any run on it, is kept for a single run at
   2. The harness refuses it without `--final`; `--final` needs a committed version, with no uncommitted changes;
      every run's baseline must use only terms earlier than the one scored (for this case: Fall 2024-25, Spring
      2024-25, Fall 2025-26), and the harness refuses any other. The file with real names must be written outside
-     the repository. `prototype/tessera_core/tests/test_eval_guards.py` checks every one of these refusals in CI.
+     the repository. `tests/test_eval_guards.py` checks every one of these refusals in CI.
   3. It is run once, at the end, on the final version. Any fix a person applies is recorded and reported, and the
      result is reported as it comes, accepted or not.
 - **Inputs:** the term's timetable, Spring 2024-25 as last year's term, the department's planning workbook for
@@ -36,13 +36,12 @@ with; one final case, declared before any run on it, is kept for a single run at
 
 ## Other evaluation in the repository: notes read by the real AI
 
-`prototype/tessera_core/eval/notes_eval.py` runs the real AI (a few cents) on department-style notes about an
+`eval/notes/notes_eval.py` runs the real AI (a few cents) on department-style notes about an
 invented term and scores each note: right when the agent proposes exactly the expected rules and asks no
 question. Its results, by version, are in
-[`prototype/tessera_core/eval/RESULTS.md`](../prototype/tessera_core/eval/RESULTS.md) (13/13 on the latest recorded
+[`eval/notes/RESULTS.md`](notes/RESULTS.md) (13/13 on the latest recorded
 version). `eval/agent_eval.py` here is different: it runs notes through the app itself, records cost and traces,
-and compares the AI with the no-AI parser on the same cases. The two folders are merged when the app moves to the
-repository root.
+and compares the AI with the no-AI parser on the same cases. Both live in `eval/`: the real-AI notes evaluation in `eval/notes/`.
 
 ## Data and where it comes from
 
@@ -51,7 +50,7 @@ repository root.
 | A term as offered (sections, times, lecturers), one CSV per term | AUB's public class search (Banner), subject EECE, retrieved 2026-11-14 by Mohamad El Ajouz. For every term the number of sections extracted equals the total the site reports | No (kept locally) |
 | Last year's same term (structure, who taught) | As above | No |
 | Projections, core plan per cohort, other departments' demand | The department's planning workbook for the term (for Spring 2026-27: sent to the team on 2026-12-01) | No |
-| Professor preferences and who-can-teach | `card_baseline.json`, built by `scripts/history.py` then `scripts/profiles.py` (in the app folder) from earlier terms only | No |
+| Professor preferences and who-can-teach | `card_baseline.json`, built by `scripts/history.py` then `scripts/profiles.py` from earlier terms only | No |
 
 Terms available: Fall and Spring from 2024-25 to 2026-27. Summer terms are left out: Tessera plans fall and
 spring. Only totals go into `reports/` (no section ids); each report records the commit, a fingerprint (sha256)
@@ -152,7 +151,7 @@ in review is not wrong: it trades preferences or clashes against the department'
 can weigh.
 
 The rule above is applied by code, not by hand: `eval/summarize.py` writes each run's verdict and reason, and
-`prototype/tessera_core/tests/test_acceptance_rule.py` checks it, including that preferences are compared as a
+`tests/test_acceptance_rule.py` checks it, including that preferences are compared as a
 share and that a run failing any acceptance condition is rejected whatever its preferences. From 2026-12-05 the
 results files also record the app's own headline, students without a clash-free week, so the final runs report it
 beside the overlapping pairs and students expected in a clash.
@@ -169,7 +168,7 @@ python eval/harness.py --term-label "Spring 2026-27" --season spring \
 `--private-out` must be outside the repository (it holds real names); the harness refuses otherwise.
 The final case is run once, with `--final` added, on a committed version.
 
-Building the history baseline for a term (from the app folder; the outputs hold real names, so write them outside
+Building the history baseline for a term (from the repository root; the outputs hold real names, so write them outside
 the repository). The fourth argument lists the terms left out; for the final case, Spring 2025-26 and every later
 term:
 
@@ -184,7 +183,7 @@ python scripts/profiles.py <outside>/history.json <outside>/profiles.xlsx <outsi
 `eval/agent_eval.py` reads each note through the app (the real prompt, input check, repair round and pending rules)
 and grades it against a hand-written answer key: right when the proposed rules are exactly the expected ones and a
 question is asked only where one is expected. The same cases go through the no-AI parser, so the two designs are
-compared on the same notes. It needs `OPENROUTER_API_KEY` (in `prototype/tessera_core/.env`) and costs a few cents.
+compared on the same notes. It needs `OPENROUTER_API_KEY` (in `.env` at the repository root) and costs a few cents.
 All notes are invented, so the outputs may be committed. From the repository root:
 
 ```bash

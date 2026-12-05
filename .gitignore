@@ -47,3 +47,17 @@ frontend/dist/
 .idea/
 .DS_Store
 Thumbs.db
+
+# --- The app ---
+# local state that may hold real names: never commit
+workspace*.json
+workspace.tmp
+# uploaded files (TESSERA_FILES) and the one-backend lock
+/files/
+tessera.lock
+# outputs of the command-line examples (run.py, agent_run.py)
+agent_log.json
+result.json
+proposed_constraints.json
+# local editor/agent settings
+.claude/settings.local.json

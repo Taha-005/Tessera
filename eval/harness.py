@@ -28,9 +28,9 @@ from pathlib import Path
 
 
 def app_dir() -> Path:
-    """The app folder (with core/solve.py): prototype/tessera_core now, the repository root after the move."""
+    """The app folder (with core/solve.py): the repository root."""
     here = Path(__file__).resolve().parent.parent
-    for p in (here / "prototype" / "tessera_core", here):
+    for p in (here,):
         if (p / "core" / "solve.py").is_file():
             return p
     raise SystemExit("cannot find the app (core/solve.py)")

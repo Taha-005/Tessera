@@ -1,8 +1,7 @@
 # Interfaces: contracts, validation, errors and state
 
 Each boundary in Tessera, what crosses it, how it is checked, what the user sees when it fails and how they
-recover, and the test that holds it. Paths are relative to the app folder (`prototype/tessera_core/`); tests are in
-its `tests/` folder, and `tests/test_docs_references.py` fails if one cited here is renamed or deleted.
+recover, and the test that holds it. Paths are relative to the repository root; tests are in `tests/`, and `tests/test_docs_references.py` fails if one cited here is renamed or deleted.
 
 ## Components and their contracts
 
