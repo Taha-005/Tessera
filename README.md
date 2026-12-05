@@ -15,6 +15,8 @@ humans approve every constraint, relaxation and publication. The LLM never place
 Who decides what (AI, deterministic code, people), why rules alone are not enough, and why the boundary sits
 where it does: [`docs/agent-design.md`](docs/agent-design.md).
 
+The final technical report: [`docs/technical-report.md`](docs/technical-report.md).
+
 ## Repository layout
 
 | Path | Contents |
