@@ -182,6 +182,12 @@ Tests: `.venv\Scripts\python -m pytest -q tests` (215 pass, fake LLM; frontend `
   unknown name into "(unknown person)".
 - `course_days` applies to the lecture unless `component` is given.
 
+- **Failure demo fixed** (2026-12-05): Explain crashed on any impossible term with the department defaults on
+  (the "max 3 lecture sections per slot" count rule was not prepared for the fix checks: `agent/explain.py`).
+  Applying a fix after Solve re-solved preferences-first, which hardened the soft-only defaults (INVALID_INPUT) and
+  then failed on a preference clash; it now re-runs A and B like Solve (`api/routes.py` apply_fix), and
+  preferences-first leaves soft-only types soft (`core/solve.py`). Test: `tests/test_demo_flow.py` (defaults on).
+
 ## Half-finished / known gaps
 - The old taught-by parser in `frontend/src/offering.ts` is unused now (kept for reference).
 - Unsupported rules still show an Approve button (harmless).

@@ -15,7 +15,7 @@ from dataclasses import replace
 
 from core.solve import _feasible
 from core.term import load_term
-from core.translate import TIME_FILTERS, canonical
+from core.translate import TIME_FILTERS, canonical, resolve_auto
 
 
 def _mates(term_raw: dict, section_id: str) -> list[str]:
@@ -61,7 +61,8 @@ def change_options(term_raw: dict, constraints: list[dict], conflict: list[dict]
         return len(out) < limit and sum(1 for o in out if o["kind"] == kind) < per_kind
 
     def ok(trial_term, trial_cons):
-        return _feasible(load_term(trial_term), trial_cons, time_limit, 1) is True
+        # rules are prepared as solve() prepares them (count rules get their numbers, "auto" values resolved)
+        return _feasible(load_term(trial_term), resolve_auto(trial_term, trial_cons), time_limit, 1) is True
 
     # 1. raise a max load (only when a max_load rule is in the conflict)
     for c in cons:
