@@ -424,7 +424,7 @@ def remove_course(ws: dict, course_id: str) -> None:
 
 
 @tool("edit", "Edit a professor card. fields (null clears one): days = allowed day patterns, e.g. [\"TR\"] or "
-      "[\"MWF\", \"MW\"]; slots = available slots, any number, "
+      "[\"MWF\", \"MW\"]; 'not on Fridays' = [\"MTWR\"] (never a list that includes MWF); slots = available slots, any number, "
       "[{\"days\": \"TR\", \"start\": \"09:30\", \"end\": \"10:45\"}] (each class fits inside one; empty = any time); "
       "blocked = [{\"days\": \"F\", \"start\": \"08:00\", \"end\": \"19:00\"}]; "
       "preference = {\"kind\": \"mornings\" | \"afternoons\" | \"days\", \"days\": [..], \"weight\": 1-5}; "
@@ -445,6 +445,9 @@ def edit_card(ws: dict, name: str, fields: dict | None = None, can_teach: list[s
         employment = fields.pop("employment", employment)
         target_load = fields.pop("target_load", target_load)
         fields = fields or None
+    days = (fields or {}).get("days")
+    if days and set("".join(days)) >= set("MTWRF"):
+        raise ToolError(f"days {days} allow every weekday, so they restrict nothing; for 'not on Fridays' use [\"MTWR\"]")
     if isinstance(employment, str) and employment.strip().lower().replace("-", " ") in ("full time", "fulltime", "part time", "parttime"):
         employment = "Full-time" if employment.strip().lower().startswith("full") else "Part-time"
     if all(v is None for v in (fields, can_teach, notes, rank, employment, target_load)):
