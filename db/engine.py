@@ -18,7 +18,7 @@ from pathlib import Path
 from sqlalchemy import Engine, create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
 
-ROOT = Path(__file__).resolve().parent.parent  # prototype/tessera_core
+ROOT = Path(__file__).resolve().parent.parent  # the repository root (the app folder)
 HERE = Path(__file__).resolve().parent
 
 _engines: dict[str, Engine] = {}

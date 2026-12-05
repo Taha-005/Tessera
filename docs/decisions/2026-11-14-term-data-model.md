@@ -25,6 +25,9 @@ In the AUB data for Fall 2025-26 (187 EECE sections), one registration unit (CRN
 
 ## Decision
 
+> **Superseded in part (2026-12-05):** the section model below still holds; the JSON/CSV term files were replaced by
+> the database (`db/`), and the files named here no longer exist. See [the decisions index](README.md).
+
 `backend/tessera/data/schema.py` and `term_io.py`, documented in `docs/term-data-format.md`. Unknown values (room capacity O-07, slot grid O-06, a section's instructor or capacity) stay optional; the importer reports missing instructor or capacity as blocking (F17).
 
 ## Proposed entry for the project document

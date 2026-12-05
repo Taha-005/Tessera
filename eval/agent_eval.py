@@ -224,7 +224,7 @@ def main(argv=None) -> int:
               "simple_parser": {"totals": totals(parser), "cases": parser}}
     print("simple parser:", report["simple_parser"]["totals"])
     if not a.parser_only:
-        load_env()  # the key may be only in prototype/tessera_core/.env, as the README says
+        load_env()  # the key may be only in .env at the repository root
         if not a.fake_ai and not os.environ.get("OPENROUTER_API_KEY"):
             raise SystemExit("OPENROUTER_API_KEY is not set (or use --parser-only)")
         agent, traced = run_agent(cases, a.traces, fake=a.fake_ai)

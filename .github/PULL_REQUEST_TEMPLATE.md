@@ -1,27 +1,20 @@
-## Jira task
-
-TESS-<n>: <link to the Jira task>
-
 ## What this changes
 
-<!-- One or two sentences. -->
+<!-- One or two sentences: what, and why. -->
 
-## Requirement IDs
+## How it was tested
 
-<!-- From Section 2 of the project document, e.g. T4, T6 -->
-
-## Evidence
-
-- [ ] Tests added or updated (name the test files)
-- [ ] CI green
-- [ ] The task's "Done when" line is met
+- [ ] Tests added or updated (name the test files), including a failure or edge case
+- [ ] Full backend suite passes (`python -m pytest -q tests`)
+- [ ] Frontend checks pass, if the frontend changed (`npm run lint`, `typecheck`, `test`, `build` in `frontend/`)
+- [ ] Documents that cite tests still name tests that exist
 
 ## Safety checks
 
-- [ ] No raw department data in the diff
-- [ ] No secrets or real credentials in the diff
-- [ ] No course-specific logic (rules are data-driven)
+- [ ] No real department data, names or files in the diff
+- [ ] No secrets, keys or `.env` content
+- [ ] API models changed? The frontend types were regenerated (`npm run generate:api`)
 
-## Decisions or open items affected
+## Review
 
-<!-- e.g. "Proposes resolution of O-13 (see docs/decisions/...)" or "None" -->
+A teammate reviews and posts the review on this pull request; CI must be green before merging.

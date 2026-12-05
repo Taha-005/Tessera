@@ -4,7 +4,7 @@ Tessera uses an AI model for one kind of decision: **reading what people write**
 professor cards, chat requests) and turning it into typed rule proposals. Everything after that, placing sections,
 checking the timetable, and deciding what is official, is done by deterministic code or by a person.
 
-Tests cited here are in `prototype/tessera_core/tests/`; `tests/test_docs_references.py` fails if one is renamed or
+Tests cited here are in `tests/`; `tests/test_docs_references.py` fails if one is renamed or
 deleted.
 
 ## The decision the agent makes
@@ -34,7 +34,7 @@ options the solver has already proven to work (`agent/explain.py`).
   (`eval/notes_cases_fresh.json`). It misses days said by exclusion, times in words, two preferences in one
   sentence, and retracted requests. Results: `reports/agent-eval-parser.json`, `reports/agent-eval-parser-fresh.json`.
   The real AI, in a separate evaluation on 13 other invented notes, proposed exactly the expected rules for 13 of
-  13 on the latest recorded version (`prototype/tessera_core/eval/RESULTS.md`; an earlier version dropped a note's
+  13 on the latest recorded version (`eval/notes/RESULTS.md`; an earlier version dropped a note's
   condition, "unless there are more sections than the slots", and was fixed). Those are not the parser's notes, so
   the two scores are not yet a like-for-like comparison: the AI's score on the same 15 fresh notes is measured with
   `eval/agent_eval.py` and is added here when that run is made.

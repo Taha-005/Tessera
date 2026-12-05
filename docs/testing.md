@@ -2,10 +2,10 @@
 
 Every pull request runs the full backend suite and the frontend checks in CI (`.github/workflows/ci.yml`, jobs
 `backend` and `frontend`); a red check blocks the merge. Tests use invented data and a fake AI: no key, no cost.
-Tests cited here are in `prototype/tessera_core/tests/`; `tests/test_docs_references.py` fails if one is renamed
+Tests cited here are in `tests/`; `tests/test_docs_references.py` fails if one is renamed
 or deleted.
 
-Run them from `prototype/tessera_core/`: `python -m pytest -q tests`.
+Run them from the repository root: `python -m pytest -q tests`.
 
 ## The user's route, end to end
 

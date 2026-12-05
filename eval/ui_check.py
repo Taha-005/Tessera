@@ -36,8 +36,8 @@ def call(url: str, method: str = "GET", body: dict | None = None) -> dict:
 
 
 def app_dir() -> Path:
-    """The app folder (with core/solve.py): prototype/tessera_core now, the repository root after the move."""
-    for p in (HERE.parent / "prototype" / "tessera_core", HERE.parent):
+    """The app folder (with core/solve.py): the repository root."""
+    for p in (HERE.parent,):
         if (p / "core" / "solve.py").is_file():
             return p
     raise SystemExit("cannot find the app (core/solve.py)")

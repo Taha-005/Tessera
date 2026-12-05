@@ -5,7 +5,7 @@ does (retry, fallback or stop), what the user sees, and what is left in storage 
 by a test that checks the final state, not just the error.
 
 - **Verified on:** branch `docs/failure-matrix` (from `main` at `da6eb29`), 2026-12-04.
-- **Rerun every test cited here** (from `prototype/tessera_core/`; test paths below are relative to that folder):
+- **Rerun every test cited here** (from the repository root; test paths below are relative to it):
   `python -m pytest -q tests/test_failures.py` plus the tests named in each row, or the full suite
   `python -m pytest -q tests` (429 passed, 2 skipped: the 2 need real department data that is never committed).
 - **Data:** all tests use invented names and courses. The AI provider is replaced by a fake client: no key, no cost.

@@ -15,7 +15,7 @@ Choices made while building it: [`DECISIONS.md`](DECISIONS.md).
 
 ## Setup
 
-From `prototype/tessera_core/`, after `pip install -r requirements.txt` (adds SQLAlchemy, Alembic, python-multipart):
+From the repository root, after `pip install -r requirements.txt` (adds SQLAlchemy, Alembic, python-multipart):
 
 ```
 alembic -c db/alembic.ini upgrade head      # create or upgrade the database file

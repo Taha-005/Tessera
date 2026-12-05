@@ -3,8 +3,8 @@
 What Tessera protects, what could harm it, the control for each threat, the test that proves the control holds,
 and the risk that remains.
 
-- **Verified on:** branch from `main` at `da6eb29`, 2026-12-04 (429 passed, 2 skipped). Tests are in `prototype/tessera_core/tests/`;
-  rerun with `python -m pytest -q tests/test_threats.py` (from `prototype/tessera_core/`), plus the tests
+- **Verified on:** branch from `main` at `da6eb29`, 2026-12-04 (429 passed, 2 skipped). Tests are in `tests/`;
+  rerun with `python -m pytest -q tests/test_threats.py` (from the repository root), plus the tests
   named below, or the full suite.
 - **Deployment assumed:** each team member runs Tessera **locally** on their own laptop (backend on
   `127.0.0.1`), with real data that never leaves that laptop except the text sent to the AI provider (notes, with professor names, by team decision: R3). Not
