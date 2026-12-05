@@ -41,9 +41,9 @@ Checked on `main` at PR #35 (2026-12-05), full suite 537 passed, 2 skipped. "Not
 | E1 | `test_failures.py::test_F8_hard_a_timetable_the_checker_failed_can_never_be_approved` (fails on the old code) | Yes | Nothing observed |
 | E2 | `test_planning_real_layout.py::test_the_real_layout_reads_every_block` | Yes | 16 cells of the real workbook are still not placed in any table; what they hold is not checked yet |
 | E3 | None: a question for the department, not a code fault | - | Every evaluation run applies the person's fix. The department's own Fall 2026-27 timetable has 5 labs ending after 18:15 |
-| E4 | None yet (see the note below) | - | Lab courses come only from the department's sheets, which exist for 2026-27 only: 107 registrar lab sections of the older terms are left out of who-can-teach |
-| E5 | None yet (see the note below) | - | 97 project sections left out of loads and preferences; nothing else known |
-| E6 | None yet (see the note below) | - | Checked on 5 professors; the other merges are not measured |
+| E4 | `test_history_scripts.py::test_history_merges_name_formats_takes_labs_from_the_department_and_drops_projects` (fails if registrar lab courses are kept) | Yes | Lab courses come only from the department's sheets, which exist for 2026-27 only: 107 registrar lab sections of the older terms are left out of who-can-teach |
+| E5 | Same test (fails if EECE 501/502 are kept) | Yes | 97 project sections left out of loads and preferences; nothing else known |
+| E6 | Same test (fails if two people in one cell are not split) | Yes | Checked on 5 professors; the other merges are not measured |
 | E7 | None: an analysis error | - | 3 of 231 lecture sections still name a different lecturer in the registrar than in the department's sheet; not examined |
 | E8 | `test_failures.py::test_F_found_preferences_first_keeps_soft_only_defaults_soft` (fails on the old code) | Yes | Nothing observed; the browser check after the fix shows a solved timetable that passes the checker |
 | E9 | `test_docs_references.py::test_every_test_cited_in_the_evidence_documents_exists` | Yes | 0 missing citations |
@@ -51,7 +51,8 @@ Checked on `main` at PR #35 (2026-12-05), full suite 537 passed, 2 skipped. "Not
 
 **Note on E4-E6:** the fixes live in the scripts that build the history baseline, `scripts/history.py` (E6: name
 formats merged) and `scripts/profiles.py` (E4: lab courses only from the department's sheets; E5: EECE 501/502
-left out), in the app folder. They run as command-line scripts and have no automated tests yet.
+left out), in the app folder. The test runs both scripts as the evaluation does, on invented terms and people, and
+was checked to fail when each of the three fixes is undone (2026-12-05).
 
 ## What this changed
 
