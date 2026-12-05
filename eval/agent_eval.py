@@ -5,8 +5,8 @@ hand-written answer key (eval/notes_cases.json, invented professors), compared w
   python eval/agent_eval.py --out reports/agent-eval.json --traces reports/traces       # real AI: needs the key
   python eval/agent_eval.py --parser-only --out reports/agent-eval-parser.json          # no key, no cost
 
-The agent runs through the app itself (POST /api/notes/read): the same prompt, name hiding, input check, repair
-round and pending rules as in use. Every call is recorded in llm_call (time, tokens, cost), as in the app.
+The agent runs through the app itself (POST /api/notes/read): the same prompt, input check, repair round and pending
+rules as in use (professor names are sent as written, as in the app since PR #32). Every call is recorded in llm_call (time, tokens, cost), as in the app.
 All data is invented, so the outputs may be committed.
 """
 
@@ -66,7 +66,7 @@ def grade(preds: list[dict], gold: list[dict]) -> dict:
 
 
 class Tap:
-    """Sits between PrivateLLM and the real client: keeps what was sent (names already hidden) and the reply."""
+    """Sits between the app and the AI client: keeps exactly what was sent and the reply."""
 
     def __init__(self, inner, log):
         self.__dict__["inner"], self.__dict__["log"] = inner, log
@@ -96,9 +96,10 @@ class FakeAI:
         return {"constraints": []}
 
 
-def run_agent(cases: dict, traces_dir: Path | None, fake: bool = False) -> tuple[list[dict], dict]:
+def run_agent(cases: dict, traces_dir: Path | None, fake: bool = False, ai=None) -> tuple[list[dict], dict]:
+    """`ai`: a client to use instead of the real one (tests pass a scripted one)."""
     log: list[dict] = []
-    cl = TestClient(create_app(None, lambda: Tap(FakeAI() if fake else OpenRouterLLM(), log)))
+    cl = TestClient(create_app(None, lambda: Tap(ai or (FakeAI() if fake else OpenRouterLLM()), log)))
     term = cases["term"]
     cl.put("/api/settings", json={"time_limit": 10})
     r = cl.put("/api/offering", json={"term_name": term["term"], "slot_kinds": term["slot_kinds"],
@@ -121,7 +122,8 @@ def run_agent(cases: dict, traces_dir: Path | None, fake: bool = False) -> tuple
         ws = cl.get("/api/workspace").json()
         preds = [{"type": x["type"], "hard": x["hard"], "params": x["params"]}
                  for x in ws["rules"] if x.get("origin") == "agent" and x["status"] == "pending"]
-        asked = any(q.get("kind") == "name" for q in ws.get("questions") or [])
+        # any open question counts: since PR #32 the AI asks about unclear names itself, so questions carry no "kind"
+        asked = any(q.get("status") == "open" for q in ws.get("questions") or [])
         with transaction() as s:
             calls = s.scalars(select(LlmCall).where(LlmCall.id > last)).all()
             usage = {"calls": len(calls), "ok": all(c.ok for c in calls),
@@ -144,10 +146,23 @@ def run_agent(cases: dict, traces_dir: Path | None, fake: bool = False) -> tuple
     return out, traced
 
 
+def week(res: dict, who: set) -> dict:
+    """Each named professor's meetings in a solved timetable: {professor: ["TR 09:30 EECE 210-1", ...]}."""
+    out: dict = {p: [] for p in sorted(who)}
+    for r in res.get("timetable") or []:
+        if r.get("instructor") in out:
+            start = r.get("start")
+            hhmm = f"{start // 60:02d}:{start % 60:02d}" if isinstance(start, int) else start
+            out[r["instructor"]].append(f"{r.get('days')} {hhmm} {r.get('section')}")
+    return {p: sorted(v) for p, v in out.items()}
+
+
 def trace(cl, case, calls, preds, ws, usage, path: Path) -> None:
-    """One reading, end to end: the note, what was sent (names hidden), the model's reply, what the input check
-    did, the pending rules, and the final state after a person approves them and Tessera solves."""
+    """One reading, end to end: the note, what was sent, the model's reply, what the input check did, the pending
+    rules, and the timetable before and after a person approves them (Tessera solves both times)."""
     pending = [x for x in ws["rules"] if x.get("origin") == "agent" and x["status"] == "pending"]
+    who = {x["params"].get("instructor_id") for x in pending} - {None}
+    before = cl.post("/api/solve", json={}).json()["result"]     # pending rules are not used
     for x in pending:
         cl.patch(f"/api/rules/{x['id']}/status", json={"status": "approved"})
     res = cl.post("/api/solve", json={}).json()["result"]
@@ -158,8 +173,10 @@ def trace(cl, case, calls, preds, ws, usage, path: Path) -> None:
         "input_check_rejected": ws.get("checker_rejected"), "questions": ws.get("questions"),
         "pending_rules": [{k: x[k] for k in ("id", "type", "hard", "params", "status")} for x in pending],
         "graded": grade(preds, case["expected"]), "usage": usage,
+        "before_approval": {"status": before.get("status"), "rules_used": before.get("rules_used"),
+                            "checker_passed": (before.get("check") or {}).get("passed"), "week": week(before, who)},
         "after_approval_and_solve": {"status": res.get("status"), "rules_used": res.get("rules_used"),
-                                      "checker_passed": (res.get("check") or {}).get("passed")},
+                                      "checker_passed": (res.get("check") or {}).get("passed"), "week": week(res, who)},
     }, indent=1, default=str), encoding="utf-8")
 
 
@@ -202,7 +219,6 @@ def main(argv=None) -> int:
     import hashlib
     report = {"commit": commit(), "machine": machine(), "cases_file": a.cases.name,
               "parser_sha256": hashlib.sha256((HERE / "simple_parser.py").read_bytes()).hexdigest()[:16],
-              "machine": machine(),
               "command": "python eval/agent_eval.py " +
               " ".join(argv if argv is not None else sys.argv[1:]),
               "simple_parser": {"totals": totals(parser), "cases": parser}}

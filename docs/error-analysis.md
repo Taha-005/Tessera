@@ -16,6 +16,7 @@ consequence, worst first.
 | E6 | Names written "First Last", "Last First", or two people in one cell, split one person into two profiles | **Moderate:** a professor's history split, preferences weaker or wrong | Data (inconsistent name formats) | Spot-checking profiles against a separate count | Fixed in `scripts/history.py`: 72 → 66 people after merging; 5 professors checked against an independent count |
 | E7 | Our own analysis first said the registrar's lecturer was wrong on 43 of 190 rows | **Low, but it shaped a decision** (whether the older registrar years can be trusted) | Human analysis error: recitation, lab and active-learning rows were counted as lectures | Rechecking on lecture rows only | Corrected: the registrar matches the department on **228 of 231** lecture sections; the two older years are kept |
 | E8 | "Try every preference as a hard rule" also hardened the two rules that can only be soft (full-timers first; MWF/TR balance), so with the department defaults approved that solve stopped with *invalid input* | **Blocking, visible:** the assistant's "run a solve" and the Fix button's fallback gave no timetable | Tool / logic (`core/solve.solve_preferences_first` hardened every soft rule, ignoring the soft-only list) | The browser check (`eval/ui_check.py`): the screenshot showed "Fix these first: D1 … is always soft" instead of a timetable | Yes: soft-only rules stay soft. `test_failures.py::test_F_found_preferences_first_keeps_soft_only_defaults_soft` fails on the old code (INVALID_INPUT) and passes with the fix; the rerun browser check shows a solved, checker-passed timetable |
+| E10 | The AI evaluation script counted a question only if it was marked as a name question; since PR #32 the AI asks about unclear names itself and questions carry no such mark, so every question was missed | **Moderate, silent:** a correct question on an unclear name ("Novak", two professors) would have been scored wrong, and an unwanted question not penalised, understating or overstating the AI against the parser | Tool / logic in our own evaluation (`eval/agent_eval.py`, behind the app after PR #32) | Writing a test with a scripted AI before the paid run (2026-12-05) | Yes, before any AI run used it: any open question counts. `test_agent_eval.py::test_agent_eval_grades_right_wrong_and_questions_and_traces_the_timetable_before_and_after` fails on the old code (the question is not seen) and passes with the fix |
 | E9 | After PR #32 removed name masking, the failure matrix and threat model cited 5 tests that no longer existed | **Low, but silent:** evidence pointing at proof that is gone | Process: the documents were not updated with the code | `test_docs_references.py`, on the first run after rebasing onto PR #32 | Yes: the rows were rewritten for the new behaviour (F4, F5, T4) and the test passes |
 
 ## By cause
@@ -28,7 +29,8 @@ consequence, worst first.
 - **Rule versus data conflicts:** E3. Neither is wrong on its own; Tessera's job is to show the conflict
   precisely, and it did.
 - **Our own analysis:** E7.
-- **Process (documents behind the code):** E9.
+- **Process (documents and scripts behind the code):** E9, E10 (an evaluation script still expected the
+  questions of the masking design).
 
 ## After the fix: regression tests and what remains
 
@@ -45,6 +47,7 @@ Checked on `main` at PR #35 (2026-12-05), full suite 537 passed, 2 skipped. "Not
 | E7 | None: an analysis error | - | 3 of 231 lecture sections still name a different lecturer in the registrar than in the department's sheet; not examined |
 | E8 | `test_failures.py::test_F_found_preferences_first_keeps_soft_only_defaults_soft` (fails on the old code) | Yes | Nothing observed; the browser check after the fix shows a solved timetable that passes the checker |
 | E9 | `test_docs_references.py::test_every_test_cited_in_the_evidence_documents_exists` | Yes | 0 missing citations |
+| E10 | `test_agent_eval.py::test_agent_eval_grades_right_wrong_and_questions_and_traces_the_timetable_before_and_after` (fails on the old code) | Yes | Found before the AI run, so no reported result was affected |
 
 **Note on E4-E6:** the fixes live in the scripts that build the history baseline, `scripts/history.py` (E6: name
 formats merged) and `scripts/profiles.py` (E4: lab courses only from the department's sheets; E5: EECE 501/502

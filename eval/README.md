@@ -187,3 +187,23 @@ python scripts/history.py <registrar_all_terms.csv> <department_sheets.xlsx> <ou
   "Spring 2025-26,Fall 2026-27,Spring 2026-27"
 python scripts/profiles.py <outside>/history.json <outside>/profiles.xlsx <outside>/card_baseline.json
 ```
+
+### The AI run (once, at the end, on the final version)
+
+`eval/agent_eval.py` reads each note through the app (the real prompt, input check, repair round and pending rules)
+and grades it against a hand-written answer key: right when the proposed rules are exactly the expected ones and a
+question is asked only where one is expected. The same cases go through the no-AI parser, so the two designs are
+compared on the same notes. It needs `OPENROUTER_API_KEY` (in `prototype/tessera_core/.env`) and costs a few cents.
+All notes are invented, so the outputs may be committed. From the repository root:
+
+```bash
+python eval/agent_eval.py --cases eval/notes_cases_fresh.json --out reports/agent-eval-fresh.json --traces reports/traces
+python eval/agent_eval.py --out reports/agent-eval.json --traces reports/traces
+```
+
+The first file is the 15 fresh notes, written after the parser was frozen: the like-for-like comparison. The second
+is the 20 original notes; a fault found in their traces is fixed and rerun there, so the fresh notes stay untouched.
+Each run writes one trace of a right reading and one of a wrong one: what was sent to the AI and its reply, what
+the input check rejected, the pending rules, and the professor's week before and after a person approves the rules
+(`trace-right-<case>.json`, `trace-wrong-<case>.json`). `tests/test_agent_eval.py` checks the grading and the trace
+with a scripted AI before the paid run; `--fake-ai` runs the whole path with an AI that proposes nothing.
