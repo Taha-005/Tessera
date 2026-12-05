@@ -431,9 +431,10 @@ export interface paths {
         put?: never;
         /**
          * Compare Modes
-         * @description Solve: A (students first) and B (professors first) side by side, each in two passes, reported as they
-         *     are. Both are drafts until a person presses Use; the A/B switch picks what the grid, lists and exports
-         *     show (A by default).
+         * @description Solve: A (students first) and B (professors first) side by side, one time limit. If B ends with fewer
+         *     conflicts, A takes B's timetable (valid for A: A only drops professor preferences). No professor preferences
+         *     in play: one solve, shown as "A = B". Both are drafts until a person presses Use; the A/B switch picks what
+         *     the grid, lists and exports show (A by default).
          */
         post: operations["compare_modes_api_solve_compare_post"];
         delete?: never;
@@ -850,6 +851,26 @@ export interface paths {
          * @description An approved field the current notes no longer support: keep it (stays approved) or remove it.
          */
         post: operations["resolve_stale_api_cards__name__stale_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/upload/detect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Detect
+         * @description The one "Import file" button (Courses tab, Assistant): which import this file goes to, shown before applying.
+         */
+        post: operations["detect_api_upload_detect_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2040,6 +2061,13 @@ export interface components {
             } | null;
             /** Sections */
             sections: components["schemas"]["Section"][];
+        };
+        /** DetectIn */
+        DetectIn: {
+            /** Filename */
+            filename: string;
+            /** Content Base64 */
+            content_base64: string;
         };
         /** ExampleIn */
         ExampleIn: {
@@ -4054,6 +4082,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Workspace"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    detect_api_upload_detect_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DetectIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
+                    };
                 };
             };
             /** @description Validation Error */

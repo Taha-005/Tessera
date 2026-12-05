@@ -17,6 +17,7 @@ consequence, worst first.
 | E7 | Our own analysis first said the registrar's lecturer was wrong on 43 of 190 rows | **Low, but it shaped a decision** (whether the older registrar years can be trusted) | Human analysis error: recitation, lab and active-learning rows were counted as lectures | Rechecking on lecture rows only | Corrected: the registrar matches the department on **228 of 231** lecture sections; the two older years are kept |
 | E8 | "Try every preference as a hard rule" also hardened the two rules that can only be soft (full-timers first; MWF/TR balance), so with the department defaults approved that solve stopped with *invalid input* | **Blocking, visible:** the assistant's "run a solve" and the Fix button's fallback gave no timetable | Tool / logic (`core/solve.solve_preferences_first` hardened every soft rule, ignoring the soft-only list) | The browser check (`eval/ui_check.py`): the screenshot showed "Fix these first: D1 … is always soft" instead of a timetable | Yes: soft-only rules stay soft. `test_failures.py::test_F_found_preferences_first_keeps_soft_only_defaults_soft` fails on the old code (INVALID_INPUT) and passes with the fix; the rerun browser check shows a solved, checker-passed timetable |
 | E10 | The AI evaluation script counted a question only if it was marked as a name question; since PR #32 the AI asks about unclear names itself and questions carry no such mark, so every question was missed | **Moderate, silent:** a correct question on an unclear name ("Novak", two professors) would have been scored wrong, and an unwanted question not penalised, understating or overstating the AI against the parser | Tool / logic in our own evaluation (`eval/agent_eval.py`, behind the app after PR #32) | Writing a test with a scripted AI before the paid run (2026-12-05) | Yes, before any AI run used it: any open question counts. `test_agent_eval.py::test_agent_eval_grades_right_wrong_and_questions_and_traces_the_timetable_before_and_after` fails on the old code (the question is not seen) and passes with the fix |
+| E11 | The frontend's generated API types were not refreshed after PR #40 added `/api/upload/detect`, so the screen called it with its type check switched off (`as never`) | **Low, but silent:** a change to that endpoint's request or answer would not have been caught when compiling the frontend | Process: generated types not regenerated with the API change | The new contract test, 2026-12-05 | Yes: types regenerated. `test_api_contract.py::test_the_frontend_types_match_the_api` fails on the old `schema.d.ts`, naming the endpoint, and passes now |
 | E9 | After PR #32 removed name masking, the failure matrix and threat model cited 5 tests that no longer existed | **Low, but silent:** evidence pointing at proof that is gone | Process: the documents were not updated with the code | `test_docs_references.py`, on the first run after rebasing onto PR #32 | Yes: the rows were rewritten for the new behaviour (F4, F5, T4) and the test passes |
 
 ## By cause
@@ -29,7 +30,7 @@ consequence, worst first.
 - **Rule versus data conflicts:** E3. Neither is wrong on its own; Tessera's job is to show the conflict
   precisely, and it did.
 - **Our own analysis:** E7.
-- **Process (documents and scripts behind the code):** E9, E10 (an evaluation script still expected the
+- **Process (documents, scripts and generated types behind the code):** E9, E10, E11 (an evaluation script still expected the
   questions of the masking design).
 
 ## After the fix: regression tests and what remains
@@ -48,6 +49,7 @@ Checked on `main` at PR #35 (2026-12-05), full suite 537 passed, 2 skipped. "Not
 | E8 | `test_failures.py::test_F_found_preferences_first_keeps_soft_only_defaults_soft` (fails on the old code) | Yes | Nothing observed; the browser check after the fix shows a solved timetable that passes the checker |
 | E9 | `test_docs_references.py::test_every_test_cited_in_the_evidence_documents_exists` | Yes | 0 missing citations |
 | E10 | `test_agent_eval.py::test_agent_eval_grades_right_wrong_and_questions_and_traces_the_timetable_before_and_after` (fails on the old code) | Yes | Found before the AI run, so no reported result was affected |
+| E11 | `test_api_contract.py::test_the_frontend_types_match_the_api` (fails on the old types) | Yes | The screen still calls `/api/upload/detect` with `as never`; the types now exist, so the casts can go |
 
 **Note on E4-E6:** the fixes live in the scripts that build the history baseline, `scripts/history.py` (E6: name
 formats merged) and `scripts/profiles.py` (E4: lab courses only from the department's sheets; E5: EECE 501/502
