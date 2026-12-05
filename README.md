@@ -3,7 +3,15 @@
 Agentic course scheduling for the AUB EECE department (EECE 503P, Fall 2026).
 Team: Mohamad El Ajouz, Taha Fayed, Adam Hijazi.
 
-> Status: setup in progress. Sections marked TODO are filled in by the Jira task named next to them.
+## For reviewers: start here
+
+| | |
+|---|---|
+| **[Reviewer guide](docs/reviewer-guide.md)** | How to explore Tessera: run it, a scripted case, a full term from the department's files, cases of your own, and where every piece of evidence is |
+| **[Technical report](docs/technical-report.md)** | The whole project in one document: problem, agentic justification, architecture, evaluation, AgentOps, reliability, security, limits |
+| [Evaluation results](reports/evaluation-results.md) | Tessera against the department's own timetables, with the method in [`eval/README.md`](eval/README.md) |
+| [Failure matrix](docs/failure-matrix.md) · [Threat model](docs/threat-model.md) · [Error analysis](docs/error-analysis.md) | How each part fails, what an attacker could do, and what went wrong while building it |
+| [Agent design](docs/agent-design.md) · [Interfaces](docs/interfaces.md) · [Testing](docs/testing.md) | Who decides what, the contracts between components, and what the tests protect |
 
 ## What it does
 
@@ -15,18 +23,16 @@ humans approve every constraint, relaxation and publication. The LLM never place
 Who decides what (AI, deterministic code, people), why rules alone are not enough, and why the boundary sits
 where it does: [`docs/agent-design.md`](docs/agent-design.md).
 
-The final technical report: [`docs/technical-report.md`](docs/technical-report.md).
-
 ## Repository layout
 
 | Path | Contents |
 |---|---|
 | `prototype/tessera_core/` | **The app**: FastAPI backend (`api/`), solver and checker (`core/`), LLM agent (`agent/`), React frontend (`frontend/`), tests (`tests/`). Setup, running and tests: [`prototype/tessera_core/README.md`](prototype/tessera_core/README.md) |
-| `eval/` | Evaluation harness and runners (TODO: plan task T-110, not yet in Jira) |
+| `eval/` | Evaluation harness, cases and runners; method and results in [`eval/README.md`](eval/README.md) |
 | `spikes/` | Time-boxed technical experiments (SPIKE-1 to SPIKE-4) and their results |
 | `data/` | Synthetic data only. Raw department data is never committed (see `data/README.md`) |
 | `reports/` | Committed evaluation and metrics reports, each with its method and versions |
-| `docs/` | Architecture, API, decisions (`docs/decisions/`) and workflow evidence (`docs/evidence/`) |
+| `docs/` | The [reviewer guide](docs/reviewer-guide.md), the [technical report](docs/technical-report.md), architecture, interfaces, failure matrix, threat model, decisions (`docs/decisions/`) and workflow evidence (`docs/evidence/`) |
 
 The first scaffold (root `backend/` and `frontend/` folders) was removed: the prototype replaced it.
 Decision records in `docs/decisions/` that name files under `backend/` describe that scaffold and are kept as history.

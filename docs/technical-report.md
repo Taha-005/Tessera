@@ -2,6 +2,8 @@
 
 EECE 503P Agentic Systems, Fall 2026 · Taha Fayed, Mohamad El Ajouz, Adam Hijazi · December 2026
 
+To run and explore Tessera yourself, follow the [reviewer guide](reviewer-guide.md).
+
 ## Summary
 
 Tessera builds the AUB EECE department's term timetable with an AI that reads what people write, a CP-SAT solver that places every section, an independent checker, and a person who approves every rule and the final timetable. On the department's own Fall and Spring 2026-27 terms, with the same sections, lecturers, rules and scoring code, Tessera's timetables leave **0 overlapping pairs of required sections**, against **34 and 57** in the department's hand-built timetables, and meet more of the professors' preferences (30/31 against 25/31, and 27/28 against 21/28). All 22 recorded runs solved; none failed.
