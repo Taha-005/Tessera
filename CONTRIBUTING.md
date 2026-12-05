@@ -1,53 +1,41 @@
 # Contributing to Tessera
 
+How the team works on this repository; GitHub enforces the steps it can (protected `main`, required CI).
+
 ## Workflow
 
-1. Every change starts from a Jira task. Move it to **In Progress** when you start.
-2. Create a branch from `main` named after the task (see below).
-3. Open a pull request early; move the task to **In Review** when it is ready.
-4. Another team member reviews and approves. CI must be green.
-5. Merge with **Squash and merge**, keeping the PR title (with its TESS key) as the squash commit title; move the task to **Done** only when its definition of done is met.
+1. **One branch per change**, from an up-to-date `main`, named `<type>/<short-slug>` (e.g. `fix/stale-save`,
+   `docs/failure-matrix`). Types: `feat`, `fix`, `test`, `docs`, `refactor`, `chore`.
+2. **A pull request to `main`** for every change; nothing is pushed to `main` directly. The description says what
+   changes, why, and how it was tested.
+3. **CI must pass before merging.** `main` is protected: the `backend` and `frontend` checks
+   (`.github/workflows/ci.yml`) are required, for administrators too.
+4. **A teammate reviews** the pull request and posts the review on it (approve, comment, or request changes).
+   Findings are fixed on the same branch before merging.
+5. **Merge** once CI is green and the review is resolved.
 
-`main` is protected: no direct pushes, one approving review required, CI required once it exists (TESS-11).
-
-## Naming conventions (Jira–GitHub linking)
-
-Jira project key: `TESS`. The Jira issue key must appear in every branch name, commit message and PR title,
-so the GitHub for Jira app links them to the task.
-
-| What | Format | Example |
-|---|---|---|
-| Branch | `<type>/TESS-<n>-<short-slug>` | `feat/TESS-21-canonical-schema` |
-| Commit | `TESS-<n> <type>: <imperative summary>` | `TESS-21 feat: add section and meeting models` |
-| PR title | `TESS-<n> <Task summary>` | `TESS-21 Canonical term-data schema and file format` |
-
-Types: `feat` (new behavior), `fix` (bug fix), `test` (tests only), `docs`, `spike` (time-boxed experiment),
-`chore` (setup, tooling, dependencies), `refactor` (no behavior change).
-
-One task per branch and per PR where possible. If a PR touches two tasks, put both keys in the title.
+Jira was set up at the start of the project (the `TESS-…` keys in early branch names and in `docs/decisions/`),
+but the team did not keep using it: work is tracked through pull requests.
 
 ## Definition of done
 
-A task is done when everything in its "Done when" line in Jira is true, and:
+- Tests cover the new behaviour, including at least one failure or edge case; the full suite passes
+  (`python -m pytest -q tests`, and in `frontend/`: `npm run lint`, `npm run typecheck`, `npm test`,
+  `npm run build`).
+- A document that cites a test still names a test that exists (`tests/test_docs_references.py` checks the
+  evidence documents).
+- After changing an API model or endpoint, the frontend types are regenerated (`npm run generate:api` in
+  `frontend/`, with the backend running); `tests/test_api_contract.py` fails otherwise.
+- A decision with alternatives is written up in `docs/decisions/`.
 
-- tests cover the new behavior, including at least one failure or edge case;
-- CI is green;
-- a teammate reviewed and approved the PR;
-- any decision it produced is written up in `docs/decisions/` and proposed for the project document;
-- no raw department data, secrets or real credentials are in the diff.
+## AI-assisted development
 
-## AI-assisted development (course guardrail G9)
-
-AI coding tools are allowed. The author of a PR is responsible for understanding, testing and securing every line in it,
-and must be able to explain it in review and in the demo Q&A. Generated code that is unused, unexplained or untested is not merged.
+AI coding tools are allowed (course guardrail). The author of a pull request is responsible for understanding,
+testing and securing every line in it, and must be able to explain it in review and in the demo.
 
 ## Data and secrets
 
-- Never commit raw department files, even temporarily; anything committed stays in git history.
-- Secrets live in `.env` locally and in GitHub Actions secrets in CI. `.env.example` holds placeholders only.
-- Synthetic data is labeled synthetic and records its seed and parameters.
-
-## Evidence
-
-Every number that appears in the report, slides or demo must come from a committed report in `reports/`
-with its method and versions stated. Screenshots of workflow evidence go in `docs/evidence/`.
+- Never commit real department data, even temporarily: anything committed stays in git history. Real files stay in
+  `data/real/` (git-ignored); the evaluation writes files with real names outside the repository.
+- Secrets live in `.env` at the repository root (git-ignored), never in code or in a pull request.
+- Before pushing, scan the added lines for real names and data.
