@@ -5,8 +5,11 @@ as PENDING fields: they show in the cards' review list, and nothing applies unti
 
 - Only fills fields the card does not have yet: a field from notes, typed by hand or approved is never touched.
 - can_teach keeps only courses in this term's offering, and leaves out courses already in the person's lists.
+- preference is added only for someone who teaches in the term: an instructor of the term, or someone who can
+  teach an offered course (after can_teach is added). The others are listed under preference_skipped.
 - A professor is matched to the term's instructors by last + first name (the term's people map), else by the
-  display name. Unmatched professors are listed, not created.
+  display name, but only when nobody in the people map has that last name. Unmatched professors are listed,
+  not created.
 - Evidence and confidence are kept on the card under "baseline" (source, date); the term is saved once.
 - Uses TESSERA_DB like the app. Run it while the app is stopped, or reload the page afterwards.
 """
@@ -41,16 +44,27 @@ def first_word(s: str) -> str:
 def match(ws: dict, prof: dict) -> str | None:
     """The term's on-screen name for a baseline professor, or None."""
     last, first = fold(prof["last"]), first_word(prof["first"])
+    people = (ws.get("people") or {}).values()
     for name, p in (ws.get("people") or {}).items():
         if fold(p.get("last", "")) == last and first_word(p.get("first", "")) == first:
             return name
+    if any(fold(p.get("last", "")) == last for p in people):
+        return None  # that last name belongs to someone else in the term (e.g. another Tajeddine): never guess
     lasts = [n for n in ws.get("instructors") or [] if fold(n.split(" ")[0]) == last]
     return lasts[0] if len(lasts) == 1 else None
 
 
+def teaches(ws: dict, name: str, c: dict, offered: set[str]) -> bool:
+    """An instructor in the term, or someone who can teach an offered course (card or pool, baseline included)."""
+    return (name in (ws.get("instructors") or [])
+            or any(x in offered for x in c["fields"].get("can_teach") or [])
+            or any(name in (x.get("pool") or []) for x in ws.get("courses") or []))
+
+
 def apply(ws: dict, baseline: dict) -> dict:
     offered = {c["id"] for c in ws.get("courses") or []}
-    rep = {"matched": 0, "unmatched": [], "fields_added": 0, "kept_existing": 0, "courses_not_offered": 0}
+    rep = {"matched": 0, "unmatched": [], "fields_added": 0, "kept_existing": 0, "courses_not_offered": 0,
+           "preference_skipped": []}
     for prof in baseline["professors"]:
         name = match(ws, prof)
         if not name:
@@ -73,6 +87,9 @@ def apply(ws: dict, baseline: dict) -> dict:
                 if not keep:
                     continue
                 v = keep
+            if f == "preference" and not teaches(ws, name, c, offered):
+                rep["preference_skipped"].append(name)  # its rule would name an unknown instructor
+                continue
             c["fields"][f], c["from"][f] = v, "notes"  # "notes" = pending in the review list
             added.append(f)
         if added:
