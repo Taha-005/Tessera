@@ -27,7 +27,8 @@ with; one final case, declared before any run on it, is kept for a single run at
      its timetable (agreed by the team on 2026-12-04).
   2. The harness refuses it without `--final`; `--final` needs a committed version, with no uncommitted changes;
      every run's baseline must use only terms earlier than the one scored (for this case: Fall 2024-25, Spring
-     2024-25, Fall 2025-26), and the harness refuses any other.
+     2024-25, Fall 2025-26), and the harness refuses any other. The file with real names must be written outside
+     the repository. `prototype/tessera_core/tests/test_eval_guards.py` checks every one of these refusals in CI.
   3. It is run once, at the end, on the final version. Any fix a person applies is recorded and reported, and the
      result is reported as it comes, accepted or not.
 - **Inputs:** the term's timetable, Spring 2024-25 as last year's term, the department's planning workbook for
@@ -83,13 +84,15 @@ measured:
 
 | Constraint | Why it matters | Measured by | Where |
 |---|---|---|---|
-| **Re-solve time** | After each round of professor answers, staff solve again and wait; the process runs 2-3 months with several rounds | Seconds per solve; result quality at time limits from 15 to 240 s | `reports/evaluation-results.md` (time-limit table) |
-| **AI cost** | Every note reading is a paid call to the AI provider, and a term has many notes and re-readings | Cost per correctly read note, with wrong readings and failed calls included | `reports/agent-eval*.json`, after the AI run |
-| **AI latency and reliability** | Staff wait for each reading; the provider can be slow or down | Seconds per reading, failed calls and retries; the app keeps working without the AI | Same files; failure matrix F2, F3 |
-| **One machine** | No server: timings depend on the laptop | System, processor, cores and solver threads, recorded in every results file | Provenance table of each results report |
+| **Re-solve time** | After each round of professor answers the timetable is solved again, and the rounds go on until registration (2-3 months); staff wait for each solve | Seconds per solve; result quality at time limits from 15 to 240 s | `reports/evaluation-results.md`: the Seconds column and the time-limit table |
+| **AI cost** | Every note read and every repair round is a paid call to the AI provider, and a term has many notes and re-readings | Cost per correctly read note, counting every call: wrong readings and failed calls included (`eval/agent_eval.py`) | `reports/agent-eval*.json`, after the AI run |
+| **AI latency** | Staff wait while notes are read | Seconds per note, mean and slowest | As above |
+| **AI reliability** | The provider can be slow, down or answer badly | Failed calls and retries counted; without the AI, rules are added by hand and solving is unchanged | `docs/failure-matrix.md` (F2, F3); `failed_calls` in the AI results |
+| **One laptop, no server** | The department runs Tessera on a staff computer, so timings depend on it | System, processor, cores, solver threads and versions, recorded in every results file | The Provenance table of `reports/evaluation-results.md` |
 
-Every results file also records the commit, the seeds, the time limits and a fingerprint of each input. The runs of
-2026-12-04 did not yet record the machine; later runs do, and timing runs are made on a team laptop.
+Every number is reported with its conditions: the commit, the machine, the seeds, the time limit and a fingerprint
+of each input. The runs of 2026-12-04 did not yet record the machine; later runs do, and timing runs are made on a
+team laptop.
 
 ## Fair comparison: what differs between Tessera and the department
 
@@ -134,17 +137,25 @@ that term, which can delay graduation; a double-booked lecturer or room is found
 forces a change once students have registered. Those are the costly errors; preferences are a trade-off a
 person decides.
 
-## Operating constraints and how each is measured
+**What the user does with each verdict, and where the app shows it:**
 
-| Constraint | Why it matters | Measured by | Where |
+| Verdict | When | What the scheduler does | Where the app shows the facts |
 |---|---|---|---|
-| **Re-solve time** | After each round of professor answers the timetable is solved again, and the rounds go on until registration; staff wait for each solve | Seconds per solve; the time-limit test (15 to 240 s) | `reports/evaluation-results.md`: the Seconds column and the time-limit table |
-| **AI cost** | Every note read and every repair round is a paid call to the AI provider | Cost per correct note, counting every call: wrong readings and failed calls included (`eval/agent_eval.py`) | `reports/agent-eval*.json`, after the AI run |
-| **AI latency** | Staff wait while notes are read | Seconds per note, mean and slowest | As above |
-| **One laptop, no server** | The department runs Tessera on a staff computer | The machine is recorded in every results file: system, processor, cores, solver threads, versions | The Provenance table of `reports/evaluation-results.md` |
-| **AI reliability** | The provider can be down or answer badly | Failed calls counted; without the AI, rules are added by hand and solving is unchanged | `docs/failure-matrix.md` (F2, F3); `failed_calls` in the AI results |
+| **Accept** | Passes the acceptance test, and is at least as good as the department's timetable on preferences met and on students expected in a clash | Approve it and send it out as the draft | Solve tab, A/B comparison: "students without a clash-free week" (0), department rules broken (none), preferences met, checker PASS |
+| **Review** | Passes the acceptance test, but meets a smaller share of preferences, or leaves more students expected in a clash, than the department's timetable | Look at the trade-off before approving: which preferences are not met (B's "not met" list), which cohorts have conflicting pairs; relax a preference or approve as it is | Same comparison: "Preferences met", "Conflicts per cohort". The app counts conflicting pairs; the expected number of students in a clash is computed in the evaluation |
+| **Reject** | Fails the acceptance test: no timetable (`NO_SOLUTION`, or the time limit reached with none), a hard rule broken, a cohort with no clash-free week, or a section with no lecturer | Do not use it. No timetable: read the conflicting rules and apply one of the proven fixes, or give a longer limit. A checker FAIL cannot be approved: the app refuses it (`docs/failure-matrix.md`, F8, F10) | The conflict report; "checker FAIL" with the problems; "no teacher" in the timetable |
 
-Every number is reported with its conditions: the commit, the machine, the seeds and the time limit.
+**What an incorrect or incomplete result costs if it slips through:** a hard-rule break (a lecturer in two places)
+is found after publication and forces a change once students have registered; a cohort with no clash-free week
+means some students cannot take a required course that term; a section with no lecturer cannot run. A run
+in review is not wrong: it trades preferences or clashes against the department's own result, which only a person
+can weigh.
+
+The rule above is applied by code, not by hand: `eval/summarize.py` writes each run's verdict and reason, and
+`prototype/tessera_core/tests/test_acceptance_rule.py` checks it, including that preferences are compared as a
+share and that a run failing any acceptance condition is rejected whatever its preferences. From 2026-12-05 the
+results files also record the app's own headline, students without a clash-free week, so the final runs report it
+beside the overlapping pairs and students expected in a clash.
 
 ## Run it
 
@@ -167,3 +178,23 @@ python scripts/history.py <registrar_all_terms.csv> <department_sheets.xlsx> <ou
   "Spring 2025-26,Fall 2026-27,Spring 2026-27"
 python scripts/profiles.py <outside>/history.json <outside>/profiles.xlsx <outside>/card_baseline.json
 ```
+
+### The AI run (once, at the end, on the final version)
+
+`eval/agent_eval.py` reads each note through the app (the real prompt, input check, repair round and pending rules)
+and grades it against a hand-written answer key: right when the proposed rules are exactly the expected ones and a
+question is asked only where one is expected. The same cases go through the no-AI parser, so the two designs are
+compared on the same notes. It needs `OPENROUTER_API_KEY` (in `prototype/tessera_core/.env`) and costs a few cents.
+All notes are invented, so the outputs may be committed. From the repository root:
+
+```bash
+python eval/agent_eval.py --cases eval/notes_cases_fresh.json --out reports/agent-eval-fresh.json --traces reports/traces
+python eval/agent_eval.py --out reports/agent-eval.json --traces reports/traces
+```
+
+The first file is the 15 fresh notes, written after the parser was frozen: the like-for-like comparison. The second
+is the 20 original notes; a fault found in their traces is fixed and rerun there, so the fresh notes stay untouched.
+Each run writes one trace of a right reading and one of a wrong one: what was sent to the AI and its reply, what
+the input check rejected, the pending rules, and the professor's week before and after a person approves the rules
+(`trace-right-<case>.json`, `trace-wrong-<case>.json`). `tests/test_agent_eval.py` checks the grading and the trace
+with a scripted AI before the paid run; `--fake-ai` runs the whole path with an AI that proposes nothing.
