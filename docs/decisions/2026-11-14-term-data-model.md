@@ -1,6 +1,6 @@
 # Term data: section = CRN, JSON canonical plus CSV input
 
-**Date:** 2026-11-14 · **Decided by:** Mohamad El Ajouz · **Task:** TESS-21 (T-015)
+**Date:** 2026-11-14 · **Decided by:** Mohamad El Ajouz
 
 ## Question
 

@@ -2,33 +2,29 @@
 
 ## Workflow
 
-1. Every change starts from a Jira task. Move it to **In Progress** when you start.
-2. Create a branch from `main` named after the task (see below).
-3. Open a pull request early; move the task to **In Review** when it is ready.
-4. Another team member reviews and approves. CI must be green.
-5. Merge with **Squash and merge**, keeping the PR title (with its TESS key) as the squash commit title; move the task to **Done** only when its definition of done is met.
+1. Create a branch from `main` named after the change (see below).
+2. Open a pull request early, saying what it changes and how it was tested.
+3. CI must be green; a teammate reviews it.
+4. Merge it once it meets the definition of done below.
 
-`main` is protected: no direct pushes, one approving review required, CI required once it exists (TESS-11).
+`main` is protected: no direct pushes, and the `backend` and `frontend` CI checks must pass.
 
-## Naming conventions (Jira–GitHub linking)
-
-Jira project key: `TESS`. The Jira issue key must appear in every branch name, commit message and PR title,
-so the GitHub for Jira app links them to the task.
+## Naming conventions
 
 | What | Format | Example |
 |---|---|---|
-| Branch | `<type>/TESS-<n>-<short-slug>` | `feat/TESS-21-canonical-schema` |
-| Commit | `TESS-<n> <type>: <imperative summary>` | `TESS-21 feat: add section and meeting models` |
-| PR title | `TESS-<n> <Task summary>` | `TESS-21 Canonical term-data schema and file format` |
+| Branch | `<type>/<short-slug>` | `feat/canonical-schema` |
+| Commit | `<imperative summary>` | `Add section and meeting models` |
+| PR title | `<what it changes>` | `Canonical term-data schema and file format` |
 
 Types: `feat` (new behavior), `fix` (bug fix), `test` (tests only), `docs`, `spike` (time-boxed experiment),
 `chore` (setup, tooling, dependencies), `refactor` (no behavior change).
 
-One task per branch and per PR where possible. If a PR touches two tasks, put both keys in the title.
+One change per branch and per PR where possible.
 
 ## Definition of done
 
-A task is done when everything in its "Done when" line in Jira is true, and:
+A change is done when:
 
 - tests cover the new behavior, including at least one failure or edge case;
 - CI is green;

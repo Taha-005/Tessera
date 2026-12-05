@@ -78,4 +78,4 @@ TODO: the repository is public; the team chooses a license before the first exte
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the Jira–GitHub workflow, naming conventions and the definition of done.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the GitHub workflow, naming conventions and the definition of done.

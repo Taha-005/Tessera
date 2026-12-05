@@ -1,12 +1,12 @@
 # Database: SQLite with SQLAlchemy and Alembic
 
-**Date:** 2026-11-14 · **Decided by:** Taha Fayed · **Task:** TESS-13 (T-007)
+**Date:** 2026-11-14 · **Decided by:** Taha Fayed
 
 ## Question
 
 Which database and migration setup should Tessera use? The agreed stack named PostgreSQL, run locally in Docker, with Alembic.
 
-## What the database must support (from the Jira tasks)
+## What the database must support (from the project plan)
 
 - T-017: tables for the domain entities, created by a migration that applies cleanly.
 - T-018: schedule versions that cannot be modified and an audit log whose rows cannot be updated or deleted, proven by tests.

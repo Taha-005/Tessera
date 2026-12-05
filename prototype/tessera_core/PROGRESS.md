@@ -38,7 +38,7 @@ Tests: `.venv\Scripts\python -m pytest -q tests` (215 pass, fake LLM; frontend `
 - **Real end-to-end** (Fall, real LLM, 9 professors): split → Read all (6 s) → review → approve → solve
   SOLVED 1.2 s, checker PASS; 3 calls, $0.030 (+$0.004 re-read). No real name in any sent text.
 
-- **Pushed** to `feat/TESS-54-core-and-agent` (commit 179cb46) under `prototype/tessera_core/`, after a scan
+- **Pushed** to a feature branch (commit 179cb46) under `prototype/tessera_core/`, after a scan
   of the staged files for real names, CRNs and keys (clean). This folder now has its own local git; make a
   local commit after each finished step.
 - **Any-format upload** (`core/table_reader.py`, `api/upload.py`, `frontend/src/components/Upload.tsx`):
