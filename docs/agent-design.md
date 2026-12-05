@@ -32,8 +32,11 @@ options the solver has already proven to work (`agent/explain.py`).
   on the cases it was written alongside, but only **3 of 15** on fresh notes written after it was frozen
   (`eval/notes_cases_fresh.json`). It misses days said by exclusion, times in words, two preferences in one
   sentence, and retracted requests. Results: `reports/agent-eval-parser.json`, `reports/agent-eval-parser-fresh.json`.
-  The AI's score on the same 15 notes is measured with `eval/agent_eval.py` and is added here when that run is
-  made.
+  The real AI, in a separate evaluation on 13 other invented notes, proposed exactly the expected rules for 13 of
+  13 on the latest recorded version (`prototype/tessera_core/eval/RESULTS.md`; an earlier version dropped a note's
+  condition, "unless there are more sections than the slots", and was fixed). Those are not the parser's notes, so
+  the two scores are not yet a like-for-like comparison: the AI's score on the same 15 fresh notes is measured with
+  `eval/agent_eval.py` and is added here when that run is made.
 
 ## Who decides what
 

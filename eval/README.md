@@ -33,6 +33,16 @@ with; one final case, declared before any run on it, is kept for a single run at
 - **Inputs:** the term's timetable, Spring 2024-25 as last year's term, the department's planning workbook for
   Spring 2025-26 (projections; requested from the department), and the baseline from the three earlier terms.
 
+## Other evaluation in the repository: notes read by the real AI
+
+`prototype/tessera_core/eval/notes_eval.py` runs the real AI (a few cents) on department-style notes about an
+invented term and scores each note: right when the agent proposes exactly the expected rules and asks no
+question. Its results, by version, are in
+[`prototype/tessera_core/eval/RESULTS.md`](../prototype/tessera_core/eval/RESULTS.md) (13/13 on the latest recorded
+version). `eval/agent_eval.py` here is different: it runs notes through the app itself, records cost and traces,
+and compares the AI with the no-AI parser on the same cases. The two folders are merged when the app moves to the
+repository root.
+
 ## Data and where it comes from
 
 | Input | Source | In the repository? |
