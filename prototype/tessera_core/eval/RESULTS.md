@@ -1,5 +1,7 @@
 # Notes eval (eval/notes_eval.py, real LLM, 11 invented notes)
 
+See also the held-out evaluation and the AI-against-parser comparison: [`eval/README.md`](../../../eval/README.md) at the repository root.
+
 | | right |
 |---|---|
 | main 49532bd (before allowed_starts/spread) | 8/10 |

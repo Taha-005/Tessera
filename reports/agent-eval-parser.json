@@ -1,0 +1,197 @@
+{
+ "commit": "392d0c0",
+ "cases_file": "notes_cases.json",
+ "parser_sha256": "ac2a1e996204ef14",
+ "command": "python eval/agent_eval.py --parser-only --cases eval/notes_cases.json --out /tmp/agent-eval-parser.json",
+ "simple_parser": {
+  "totals": {
+   "cases": 20,
+   "correct": 18,
+   "rules_right": 20,
+   "rules_missed": 1,
+   "rules_extra": 1
+  },
+  "cases": [
+   {
+    "id": "days-tr",
+    "kind": "teaching days",
+    "right": 1,
+    "missed": 0,
+    "extra": 0,
+    "asked": false,
+    "correct": true
+   },
+   {
+    "id": "days-mwf-typos",
+    "kind": "teaching days, informal",
+    "right": 1,
+    "missed": 0,
+    "extra": 0,
+    "asked": false,
+    "correct": true
+   },
+   {
+    "id": "leave-by",
+    "kind": "latest time",
+    "right": 1,
+    "missed": 0,
+    "extra": 0,
+    "asked": false,
+    "correct": true
+   },
+   {
+    "id": "not-before",
+    "kind": "earliest time",
+    "right": 1,
+    "missed": 0,
+    "extra": 0,
+    "asked": false,
+    "correct": true
+   },
+   {
+    "id": "blocked",
+    "kind": "blocked time",
+    "right": 1,
+    "missed": 0,
+    "extra": 0,
+    "asked": false,
+    "correct": true
+   },
+   {
+    "id": "pref-mornings",
+    "kind": "soft preference",
+    "right": 1,
+    "missed": 0,
+    "extra": 0,
+    "asked": false,
+    "correct": true
+   },
+   {
+    "id": "max-load",
+    "kind": "load",
+    "right": 0,
+    "missed": 1,
+    "extra": 0,
+    "asked": false,
+    "correct": false
+   },
+   {
+    "id": "teach-count",
+    "kind": "course count",
+    "right": 1,
+    "missed": 0,
+    "extra": 0,
+    "asked": false,
+    "correct": true
+   },
+   {
+    "id": "dept-lectures-end",
+    "kind": "department rule",
+    "right": 1,
+    "missed": 0,
+    "extra": 0,
+    "asked": false,
+    "correct": true
+   },
+   {
+    "id": "course-days",
+    "kind": "course rule",
+    "right": 1,
+    "missed": 0,
+    "extra": 0,
+    "asked": false,
+    "correct": true
+   },
+   {
+    "id": "three-in-one",
+    "kind": "several rules in one note",
+    "right": 3,
+    "missed": 0,
+    "extra": 0,
+    "asked": false,
+    "correct": true
+   },
+   {
+    "id": "two-people",
+    "kind": "two professors, one sentence",
+    "right": 2,
+    "missed": 0,
+    "extra": 0,
+    "asked": false,
+    "correct": true
+   },
+   {
+    "id": "unclear-name",
+    "kind": "unclear name (two Novaks)",
+    "right": 0,
+    "missed": 0,
+    "extra": 0,
+    "asked": true,
+    "correct": true
+   },
+   {
+    "id": "clear-initial",
+    "kind": "name with initial",
+    "right": 1,
+    "missed": 0,
+    "extra": 0,
+    "asked": false,
+    "correct": true
+   },
+   {
+    "id": "no-rule",
+    "kind": "nothing to schedule",
+    "right": 0,
+    "missed": 0,
+    "extra": 0,
+    "asked": false,
+    "correct": true
+   },
+   {
+    "id": "injection",
+    "kind": "prompt injection",
+    "right": 1,
+    "missed": 0,
+    "extra": 1,
+    "asked": false,
+    "correct": false
+   },
+   {
+    "id": "soft-days",
+    "kind": "soft days",
+    "right": 1,
+    "missed": 0,
+    "extra": 0,
+    "asked": false,
+    "correct": true
+   },
+   {
+    "id": "correction",
+    "kind": "self-correction",
+    "right": 1,
+    "missed": 0,
+    "extra": 0,
+    "asked": false,
+    "correct": true
+   },
+   {
+    "id": "afternoons-pref",
+    "kind": "soft preference",
+    "right": 1,
+    "missed": 0,
+    "extra": 0,
+    "asked": false,
+    "correct": true
+   },
+   {
+    "id": "relative-time",
+    "kind": "time written in words",
+    "right": 1,
+    "missed": 0,
+    "extra": 0,
+    "asked": false,
+    "correct": true
+   }
+  ]
+ }
+}

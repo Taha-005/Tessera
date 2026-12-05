@@ -1,0 +1,152 @@
+{
+ "commit": "392d0c0",
+ "cases_file": "notes_cases_fresh.json",
+ "parser_sha256": "ac2a1e996204ef14",
+ "command": "python eval/agent_eval.py --parser-only --cases eval/notes_cases_fresh.json --out /tmp/agent-eval-parser-fresh.json",
+ "simple_parser": {
+  "totals": {
+   "cases": 15,
+   "correct": 3,
+   "rules_right": 2,
+   "rules_missed": 11,
+   "rules_extra": 3
+  },
+  "cases": [
+   {
+    "id": "f-keep-off",
+    "kind": "days, said negatively",
+    "right": 1,
+    "missed": 0,
+    "extra": 0,
+    "asked": false,
+    "correct": true
+   },
+   {
+    "id": "f-mornings-only",
+    "kind": "latest time, with a reason",
+    "right": 0,
+    "missed": 1,
+    "extra": 0,
+    "asked": false,
+    "correct": false
+   },
+   {
+    "id": "f-wed-afternoons",
+    "kind": "blocked time in words",
+    "right": 0,
+    "missed": 1,
+    "extra": 0,
+    "asked": false,
+    "correct": false
+   },
+   {
+    "id": "f-two-sections",
+    "kind": "course count, bare number",
+    "right": 0,
+    "missed": 1,
+    "extra": 0,
+    "asked": false,
+    "correct": false
+   },
+   {
+    "id": "f-max-one",
+    "kind": "load in words",
+    "right": 0,
+    "missed": 1,
+    "extra": 0,
+    "asked": false,
+    "correct": false
+   },
+   {
+    "id": "f-no-earlier",
+    "kind": "earliest, unusual phrase",
+    "right": 0,
+    "missed": 1,
+    "extra": 0,
+    "asked": false,
+    "correct": false
+   },
+   {
+    "id": "f-window",
+    "kind": "earliest and latest together",
+    "right": 0,
+    "missed": 1,
+    "extra": 0,
+    "asked": false,
+    "correct": false
+   },
+   {
+    "id": "f-not-mwf",
+    "kind": "days by exclusion",
+    "right": 0,
+    "missed": 1,
+    "extra": 1,
+    "asked": false,
+    "correct": false
+   },
+   {
+    "id": "f-two-prefs",
+    "kind": "two soft preferences",
+    "right": 1,
+    "missed": 1,
+    "extra": 1,
+    "asked": false,
+    "correct": false
+   },
+   {
+    "id": "f-labs-end",
+    "kind": "department rule for labs",
+    "right": 0,
+    "missed": 1,
+    "extra": 0,
+    "asked": false,
+    "correct": false
+   },
+   {
+    "id": "f-course-tr",
+    "kind": "course days, slash",
+    "right": 0,
+    "missed": 1,
+    "extra": 0,
+    "asked": false,
+    "correct": false
+   },
+   {
+    "id": "f-anything",
+    "kind": "no constraint",
+    "right": 0,
+    "missed": 0,
+    "extra": 0,
+    "asked": false,
+    "correct": true
+   },
+   {
+    "id": "f-unclear",
+    "kind": "unclear name",
+    "right": 0,
+    "missed": 0,
+    "extra": 0,
+    "asked": true,
+    "correct": true
+   },
+   {
+    "id": "f-retracted",
+    "kind": "retracted request",
+    "right": 0,
+    "missed": 0,
+    "extra": 1,
+    "asked": false,
+    "correct": false
+   },
+   {
+    "id": "f-not-at-8",
+    "kind": "earliest by exclusion",
+    "right": 0,
+    "missed": 1,
+    "extra": 0,
+    "asked": false,
+    "correct": false
+   }
+  ]
+ }
+}

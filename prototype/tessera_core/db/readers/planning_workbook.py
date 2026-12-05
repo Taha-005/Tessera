@@ -120,10 +120,13 @@ def _table(g: Grid, r0: int, c0: int, problems: list, keep: bool) -> list[dict]:
 
 
 def _core_plan(g: Grid, problems: list) -> list[dict]:
+    """Both layouts: "Fall" and "Spring" side by side on one row, or each on its own row with its own block
+    below (the department's real workbook, 202720). A label counts only when program columns follow it."""
     out = []
     for h in sorted({r for r, _ in g.find(lambda f: f in ("fall", "spring"))}):
         labels = {c: fold(g.get(h, c)) for c in g.row(h) if fold(g.get(h, c)) in ("fall", "spring")}
-        if set(labels.values()) != {"fall", "spring"}:
+        labels = {c: s for c, s in labels.items() if _program(g.get(h + 1, c))}
+        if not labels:
             continue
         progs: dict[int, tuple[str, str]] = {}  # column -> (season, program): contiguous under each label
         for lc, season in labels.items():
@@ -165,14 +168,45 @@ def _below(g: Grid, r0: int, c0: int) -> list[tuple[int, str]]:
     return out
 
 
+def _right(g: Grid, r0: int, c0: int) -> list[tuple[int, str]]:
+    """The first filled cell to the right of a label on the same row (the real workbook puts lab lists there).
+    Another label there (labels side by side, lists under each) is not a list."""
+    c = next((c for c in g.row(r0) if c > c0 and g.get(r0, c) and fold(g.get(r0, c)).rstrip("s") not in LABS), None)
+    return [(r0, g.use(r0, c))] if c is not None else []
+
+
 def _list(g: Grid, r0: int, c0: int, problems: list) -> list[str]:
+    """The list to the right of a label on the same row (the real workbook: labels stacked in one column, each
+    list beside its label); else the course lists under it."""
     codes: list[str] = []
-    for r, cell in _below(g, r0, c0):
+    for r, cell in _right(g, r0, c0) or _below(g, r0, c0):
         got, bad = planning.split_courses(cell)
         codes += [c for c in got if c not in codes]
         for b in bad:
             problems.append({"cell": ref_of(r, c0), "problem": f"{b!r} is not a course code"})
     return codes
+
+
+def _only_other(g: Grid, r0: int, c0: int, problems: list) -> list[tuple[str, str]]:
+    """"Courses ONLY to other Dep": the cells under the label, blank rows skipped while cohort rows continue
+    (the real workbook leaves E1 empty and fills E2). Items like "231 Chem& Civil / 312 Mech" give the course
+    and keep the departments as a note: [("EECE 231", "Chem& Civil"), ("EECE 312", "Mech")]."""
+    out: list[tuple[str, str]] = []
+    r = r0 + 1
+    while r <= r0 + 6 and (g.get(r, c0) or any(_cohort(g.get(r, c)) for c in g.row(r) if c < c0)):
+        cell = g.use(r, c0) if g.get(r, c0) else ""
+        for item in re.split(r"[/,;\n]+", cell):
+            item = item.strip()
+            m = re.match(r"^((?:[A-Za-z]{2,5}\s*)?\d{3}[A-Za-z]?)\b\s*(.*)$", item)
+            if not item:
+                continue
+            got = planning.split_courses(m.group(1))[0] if m else []
+            if got:
+                out += [(code, m.group(2).strip()) for code in got if code not in {x for x, _ in out}]
+            else:
+                problems.append({"cell": ref_of(r, c0), "problem": f"{item!r} is not a course code"})
+        r += 1
+    return out
 
 
 def _other_dep(g: Grid, r0: int, c0: int, problems: list) -> list[dict]:
@@ -238,8 +272,9 @@ def read(data: bytes, season: str) -> dict:
     for r, c in g.find(lambda f: "onlytootherdep" in f):
         g.use(r, c)
         other += [{"course_code": code, "department": None, "cohort": None, "students": None,
-                   "note": "offered only to other departments", "only_other_dept": True}
-                  for code in _list(g, r, c, problems)]
+                   "note": "offered only to other departments" + (f" ({who})" if who else ""),
+                   "only_other_dept": True}
+                  for code, who in _only_other(g, r, c, problems)]
     labs = []
     for r, c in g.find(lambda f: f.rstrip("s") in LABS):
         g.use(r, c)

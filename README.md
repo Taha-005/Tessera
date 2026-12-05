@@ -12,6 +12,9 @@ A deterministic solver (CP-SAT) places every meeting and an independent validato
 an LLM agent turns notes into typed constraints, explains conflicts and proposes relaxations;
 humans approve every constraint, relaxation and publication. The LLM never places a meeting.
 
+Who decides what (AI, deterministic code, people), why rules alone are not enough, and why the boundary sits
+where it does: [`docs/agent-design.md`](docs/agent-design.md).
+
 ## Repository layout
 
 | Path | Contents |
@@ -49,6 +52,9 @@ It needs no secrets and has two jobs, both on `prototype/tessera_core/` (the nam
 - **`frontend`:** Node.js 22, `npm ci`, oxlint, typecheck, `npm test` and build.
 
 To reproduce a failure locally, run the same commands from the table above.
+
+What the tests protect, the user's route tested end to end, and examples of a test catching a broken contract:
+[`docs/testing.md`](docs/testing.md).
 
 ## Data policy
 
