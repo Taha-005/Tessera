@@ -24,7 +24,8 @@ options the solver has already proven to work (`agent/explain.py`).
 
 - **The constraints are not written anywhere.** In the department's current process the schedulers know each
   professor's preferences (comes early, comes late, MWF only), but nothing records them. They reach Tessera as
-  notes in natural language.
+  notes in natural language. The current workflow, and how much changes from one year to the next:
+  [`docs/evidence/current-workflow.md`](evidence/current-workflow.md).
 - **They change every term and arrive in any wording.** After the first draft goes out, professors answer with new
   constraints ("this term, MWF only"). The same rule is written many ways: by naming the days, by excluding them
   ("not MWF"), with a reason attached, or as a correction of an earlier request.
