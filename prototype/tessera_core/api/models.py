@@ -126,7 +126,7 @@ class Usage(BaseModel):
 
 
 class Settings(BaseModel):
-    time_limit: float = Field(30, ge=5, le=600)
+    time_limit: float = Field(120, ge=5, le=1200)
     solve_mode: Literal["students", "students_profs"] = "students_profs"  # A students first / B + professors
 
 
