@@ -84,13 +84,15 @@ measured:
 
 | Constraint | Why it matters | Measured by | Where |
 |---|---|---|---|
-| **Re-solve time** | After each round of professor answers, staff solve again and wait; the process runs 2-3 months with several rounds | Seconds per solve; result quality at time limits from 15 to 240 s | `reports/evaluation-results.md` (time-limit table) |
-| **AI cost** | Every note reading is a paid call to the AI provider, and a term has many notes and re-readings | Cost per correctly read note, with wrong readings and failed calls included | `reports/agent-eval*.json`, after the AI run |
-| **AI latency and reliability** | Staff wait for each reading; the provider can be slow or down | Seconds per reading, failed calls and retries; the app keeps working without the AI | Same files; failure matrix F2, F3 |
-| **One machine** | No server: timings depend on the laptop | System, processor, cores and solver threads, recorded in every results file | Provenance table of each results report |
+| **Re-solve time** | After each round of professor answers the timetable is solved again, and the rounds go on until registration (2-3 months); staff wait for each solve | Seconds per solve; result quality at time limits from 15 to 240 s | `reports/evaluation-results.md`: the Seconds column and the time-limit table |
+| **AI cost** | Every note read and every repair round is a paid call to the AI provider, and a term has many notes and re-readings | Cost per correctly read note, counting every call: wrong readings and failed calls included (`eval/agent_eval.py`) | `reports/agent-eval*.json`, after the AI run |
+| **AI latency** | Staff wait while notes are read | Seconds per note, mean and slowest | As above |
+| **AI reliability** | The provider can be slow, down or answer badly | Failed calls and retries counted; without the AI, rules are added by hand and solving is unchanged | `docs/failure-matrix.md` (F2, F3); `failed_calls` in the AI results |
+| **One laptop, no server** | The department runs Tessera on a staff computer, so timings depend on it | System, processor, cores, solver threads and versions, recorded in every results file | The Provenance table of `reports/evaluation-results.md` |
 
-Every results file also records the commit, the seeds, the time limits and a fingerprint of each input. The runs of
-2026-12-04 did not yet record the machine; later runs do, and timing runs are made on a team laptop.
+Every number is reported with its conditions: the commit, the machine, the seeds, the time limit and a fingerprint
+of each input. The runs of 2026-12-04 did not yet record the machine; later runs do, and timing runs are made on a
+team laptop.
 
 ## Fair comparison: what differs between Tessera and the department
 
@@ -154,18 +156,6 @@ The rule above is applied by code, not by hand: `eval/summarize.py` writes each 
 share and that a run failing any acceptance condition is rejected whatever its preferences. From 2026-12-05 the
 results files also record the app's own headline, students without a clash-free week, so the final runs report it
 beside the overlapping pairs and students expected in a clash.
-
-## Operating constraints and how each is measured
-
-| Constraint | Why it matters | Measured by | Where |
-|---|---|---|---|
-| **Re-solve time** | After each round of professor answers the timetable is solved again, and the rounds go on until registration; staff wait for each solve | Seconds per solve; the time-limit test (15 to 240 s) | `reports/evaluation-results.md`: the Seconds column and the time-limit table |
-| **AI cost** | Every note read and every repair round is a paid call to the AI provider | Cost per correct note, counting every call: wrong readings and failed calls included (`eval/agent_eval.py`) | `reports/agent-eval*.json`, after the AI run |
-| **AI latency** | Staff wait while notes are read | Seconds per note, mean and slowest | As above |
-| **One laptop, no server** | The department runs Tessera on a staff computer | The machine is recorded in every results file: system, processor, cores, solver threads, versions | The Provenance table of `reports/evaluation-results.md` |
-| **AI reliability** | The provider can be down or answer badly | Failed calls counted; without the AI, rules are added by hand and solving is unchanged | `docs/failure-matrix.md` (F2, F3); `failed_calls` in the AI results |
-
-Every number is reported with its conditions: the commit, the machine, the seeds and the time limit.
 
 ## Run it
 
