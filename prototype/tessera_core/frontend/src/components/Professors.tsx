@@ -209,8 +209,11 @@ function ProfCard({ ws, name, rank, employment, card }: { ws: Workspace; name: s
             </div>
           </Row>
           <Row label="Preference" tag={card.from.preference} decide={decide('preference')}>
-            <select className="field" value={f.preference?.kind ?? ''} onChange={(e) => set({ preference: e.target.value ? { kind: e.target.value, weight: f.preference?.weight ?? 3 } : undefined })}>
+            {/* "days" preferences (prefers TR / MWF, e.g. set by the assistant) show as their own options */}
+            <select className="field" value={prefValue(f.preference)} onChange={(e) => set({ preference: prefFrom(e.target.value, f.preference?.weight ?? 3) })}>
               <option value="">none</option><option value="mornings">mornings</option><option value="afternoons">afternoons</option>
+              <option value="days:TR">TR days</option><option value="days:MWF">MWF days</option>
+              {!['', 'mornings', 'afternoons', 'days:TR', 'days:MWF'].includes(prefValue(f.preference)) && <option value={prefValue(f.preference)}>{prefValue(f.preference).replace('days:', '')} days</option>}
             </select>
             {f.preference && <select className="field" value={f.preference.weight ?? 3} title="how strongly (1 slight – 5 strong)"
               onChange={(e) => set({ preference: { ...f.preference!, weight: Number(e.target.value) } })}>
@@ -284,6 +287,16 @@ function CardRules({ ws, name }: { ws: Workspace; name: string }) {
       {change.error && <div className="text-[11px] text-brand">{change.error.message}</div>}
     </div>
   )
+}
+
+type Pref = { kind: string; days?: string[]; weight?: number }
+function prefValue(p?: Pref): string {
+  if (!p) return ''
+  return p.kind === 'days' ? `days:${(p.days ?? []).join(',')}` : p.kind
+}
+function prefFrom(v: string, weight: number): Pref | undefined {
+  if (!v) return undefined
+  return v.startsWith('days:') ? { kind: 'days', days: v.slice(5).split(','), weight } : { kind: v, weight }
 }
 
 function Row({ label, tag, decide, children }: { label: string; tag?: string; decide?: (ok: boolean) => void; children: React.ReactNode }) {

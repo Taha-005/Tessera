@@ -877,10 +877,16 @@ def apply_fix(body: m.FixIn, req: Request):
     """Apply the chosen options the solver proved (drop / reassign / relax), then solve again."""
     s = _store(req)
     with s.lock:
+        failed = (s.ws.get("result") or {}).get("mode")
         fix_options(s.ws, body.options)
         s.save()
-        both = bool(s.ws.get("compare"))
-    if both:  # the clash came from B: solve A and B again
+        # solve again the way the failed solve ran: Solve (A and B) unless it was a preferences-first solve.
+        # A Solve that hit the hard rules keeps no compare, but its fix must still run A and B, not
+        # preferences-first (which would make every preference a must and fail on a preference clash)
+        both = bool(s.ws.get("compare")) or failed != "preferences_first"
+        if both:
+            s.ws["result"], s.ws["explanation"] = None, None  # the failed solve is answered by the new A and B
+    if both:  # the clash came from Solve (A and B): solve A and B again
         return compare_modes(req)
     _solve(s, "preferences_first")
     with s.lock:

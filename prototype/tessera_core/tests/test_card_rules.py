@@ -97,3 +97,12 @@ def test_rank_and_employment_inside_fields_still_work(client):
     seen = T.call(after, "professor", {"name": "a"})  # the assistant now sees them when it reads the professor
     assert seen["rank"] == "Lecturer" and seen["rank_set_on_card"] and seen["employment"] == "Full-time"
     assert "set it whenever the person states a rank" in T.TOOLS["edit_card"].params["rank"]
+
+
+def test_days_that_restrict_nothing_are_refused(client):
+    # Seen in the demo: "Chami can't teach on Fridays" -> days ["MW", "MWF", "TR"] (MWF has Friday: no restriction)
+    ws = copy.deepcopy(client.app.state.store.ws)
+    _, res = T.run_changes(ws, [{"tool": "edit_card", "args": {"name": "a", "fields": {"days": ["MW", "MWF", "TR"]}}}], stop=False)
+    assert not res[0]["ok"] and "MTWR" in res[0]["error"]
+    after, res = T.run_changes(ws, [{"tool": "edit_card", "args": {"name": "a", "fields": {"days": ["MTWR"]}}}], stop=False)
+    assert res[0]["ok"] and after["cards"]["a"]["fields"]["days"] == ["MTWR"]
