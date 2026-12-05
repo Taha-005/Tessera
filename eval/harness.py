@@ -8,7 +8,8 @@ Two tasks (see eval/README.md):
 
 Scoring (both schedules, same functions):
 - hard rules: the independent checker (core/checker.py);
-- cohorts: core/planning.cohort_report (clash-free combinations, overlaps, expected students in a clash);
+- cohorts: core/planning.cohort_report (clash-free combinations, students without a clash-free week, overlaps,
+  expected students in a clash);
 - preferences and department time rules: core/translate.TIME_FILTERS, the solver's own definitions;
 - MWF/TR split, lectures after 17:00, EECE 210 lecture ends, loads: from the timetable rows.
 Real data is read from paths given on the command line; nothing real is stored in this folder.
@@ -236,6 +237,8 @@ def score(ws: dict, res: dict, rules: list[dict]) -> dict:
     out["cohorts"] = len(rep)
     out["cohorts_clash_free"] = sum(1 for c in rep if c["ok"])
     out["cohorts_with_a_problem"] = sorted(c["cohort"] for c in rep if not c["ok"])
+    # the app's headline (Solve tab, A/B comparison): students whose cohort has no clash-free week
+    out["students_without_a_clash_free_week"] = sum(c["students_without_week"] for c in rep)
     out["overlapping_section_pairs"] = sum(c["overlaps"] for c in rep)
     out["expected_students_in_a_clash"] = round(sum(c["overlap_cost"] for c in rep), 1)
 
@@ -298,6 +301,7 @@ def run_tessera(ws: dict, mode: str, limit: float, seed: int) -> tuple[dict, lis
 # ----------------------------------------------------------------------------------------------- the runs
 
 PUBLIC = ("status", "seconds", "checker_passed", "hard_violations", "cohorts", "cohorts_clash_free",
+          "students_without_a_clash_free_week",
           "overlapping_section_pairs", "expected_students_in_a_clash", "preferences", "preferences_met",
           "hard_card_rules_broken", "department_time_rules_broken", "lectures", "mwf_share_pct",
           "undergrad_lectures_ending_after_17", "eece210_lecture_ends", "lecturers", "no_teacher")

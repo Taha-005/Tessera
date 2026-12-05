@@ -134,6 +134,26 @@ that term, which can delay graduation; a double-booked lecturer or room is found
 forces a change once students have registered. Those are the costly errors; preferences are a trade-off a
 person decides.
 
+**What the user does with each verdict, and where the app shows it:**
+
+| Verdict | When | What the scheduler does | Where the app shows the facts |
+|---|---|---|---|
+| **Accept** | Passes the acceptance test, and is at least as good as the department's timetable on preferences met and on students expected in a clash | Approve it and send it out as the draft | Solve tab, A/B comparison: "students without a clash-free week" (0), department rules broken (none), preferences met, checker PASS |
+| **Review** | Passes the acceptance test, but meets a smaller share of preferences, or leaves more students expected in a clash, than the department's timetable | Look at the trade-off before approving: which preferences are not met (B's "not met" list), which cohorts have conflicting pairs; relax a preference or approve as it is | Same comparison: "Preferences met", "Conflicts per cohort". The app counts conflicting pairs; the expected number of students in a clash is computed in the evaluation |
+| **Reject** | Fails the acceptance test: no timetable (`NO_SOLUTION`, or the time limit reached with none), a hard rule broken, a cohort with no clash-free week, or a section with no lecturer | Do not use it. No timetable: read the conflicting rules and apply one of the proven fixes, or give a longer limit. A checker FAIL cannot be approved: the app refuses it (`docs/failure-matrix.md`, F8, F10) | The conflict report; "checker FAIL" with the problems; "no teacher" in the timetable |
+
+**What an incorrect or incomplete result costs if it slips through:** a hard-rule break (a lecturer in two places)
+is found after publication and forces a change once students have registered; a cohort with no clash-free week
+means some students cannot take a required course that term; a section with no lecturer cannot run. A run
+in review is not wrong: it trades preferences or clashes against the department's own result, which only a person
+can weigh.
+
+The rule above is applied by code, not by hand: `eval/summarize.py` writes each run's verdict and reason, and
+`prototype/tessera_core/tests/test_acceptance_rule.py` checks it, including that preferences are compared as a
+share and that a run failing any acceptance condition is rejected whatever its preferences. From 2026-12-05 the
+results files also record the app's own headline, students without a clash-free week, so the final runs report it
+beside the overlapping pairs and students expected in a clash.
+
 ## Operating constraints and how each is measured
 
 | Constraint | Why it matters | Measured by | Where |
